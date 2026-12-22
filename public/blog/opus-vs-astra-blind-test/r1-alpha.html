@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loomsong</title>
+<link rel="icon" href="data:,">
+<style>
+:root { --ink: #1b1a2e; --bone: #f0e8d6; --silk: #ff6fae; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #e2603f; }
+body, button, input { font-family: "Gill Sans", "Gill Sans MT", "Gill Sans Nova", Optima, Candara, "Noto Sans", sans-serif; }
+#loom { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+
+.label {
+  position: fixed; left: 50%; color: var(--ink); background: var(--bone); border: 0; border-radius: 2px;
+  box-shadow: 0 1px 0 #cbbfa3, 0 10px 22px -8px rgba(20, 14, 30, .55); transition: opacity .5s, translate .5s, rotate .5s;
+}
+.label::before { content: ""; position: absolute; inset: 5px; border: 1.5px dashed #c8402f; border-radius: 1px; pointer-events: none; }
+#start { translate: -50% -50%; rotate: -1.6deg; padding: 19px 34px 18px; cursor: pointer; text-align: center; }
+#start strong { display: block; font-size: 23px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; }
+#start span { display: block; margin-top: 4px; font-size: 14px; }
+#start:hover { rotate: 0deg; }
+#start.isGone { opacity: 0; translate: -50% -130%; rotate: 5deg; pointer-events: none; }
+#hint { top: 14px; translate: -50% 0; padding: 11px 20px; font-size: 15px; margin: 0; pointer-events: none; opacity: 0; white-space: nowrap; }
+#hint.isShown { opacity: 1; }
+
+#beam {
+  position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+  gap: 8px 18px; padding: 10px 14px; color: var(--bone);
+  background: linear-gradient(#35334f, #1b1a2e 28%, #131224); box-shadow: 0 -10px 18px -6px rgba(15, 10, 25, .55);
+}
+.group { display: flex; align-items: center; gap: 5px; }
+#beam button { width: 32px; height: 32px; padding: 0; border: 2px solid transparent; background: none; border-radius: 50%; cursor: pointer; display: grid; place-items: center; }
+#beam .weave, #beam .tool { border-radius: 5px; }
+#beam button[aria-pressed="true"] { border-color: var(--bone); }
+#beam button:hover { border-color: rgba(240, 232, 214, .5); }
+#beam button[aria-pressed="true"]:hover { border-color: var(--bone); }
+.dye i { display: block; width: 22px; height: 22px; border-radius: 50%; background: repeating-linear-gradient(28deg, rgba(0,0,0,.2) 0 1px, transparent 1px 3.5px), radial-gradient(circle at 35% 30%, rgba(255,255,255,.45), transparent 55%), var(--dye); }
+.weave canvas { width: 22px; height: 22px; border-radius: 2px; display: block; }
+.tool svg { width: 18px; height: 18px; fill: currentColor; color: var(--bone); }
+.tool[aria-pressed="true"] { background: rgba(240, 232, 214, .16) !important; }
+#beam input[type="text"] {
+  width: 136px; height: 32px; padding: 0 10px; font-size: 16px; color: var(--ink); background: var(--bone);
+  border: 0; border-radius: 2px; text-transform: uppercase; letter-spacing: .04em;
+}
+#word::placeholder { text-transform: none; letter-spacing: 0; color: #6a6070; opacity: 1; }
+#pace { width: 74px; accent-color: var(--silk); }
+:focus-visible { outline: 2px solid var(--silk); outline-offset: 2px; }
+.visuallyHidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<canvas id="loom" role="img" aria-label="A loom. Vertical threads are strings; a shuttle crosses them, sounding every raised thread and weaving it into cloth."></canvas>
+<p id="hint" class="label" aria-live="polite"></p>
+<button id="start" class="label" type="button"><strong>Throw the shuttle</strong><span>This loom plays its cloth aloud</span></button>
+
+<div id="beam">
+  <div class="group">
+    <button class="tool" id="pause" type="button" aria-pressed="false" aria-label="Rest the shuttle" title="Rest the shuttle (space)"><svg viewBox="0 0 20 20"><path d="M4 3h4v14H4zM12 3h4v14h-4z"/></svg></button>
+    <button class="tool" id="mute" type="button" aria-pressed="false" aria-label="Mute" title="Mute"><svg viewBox="0 0 20 20"><path d="M2 7h4l5-4v14l-5-4H2zM13.2 7.4l1.2-1.2 1.8 1.8L18 6.2l1.2 1.2L17.4 9.2l1.8 1.8L18 12.2l-1.8-1.8-1.8 1.8-1.2-1.2L15 9.2z"/></svg></button>
+  </div>
+  <div class="group" id="dyes" role="group" aria-label="Weft dye, sets the chord"></div>
+  <div class="group" id="weaves" role="group" aria-label="Weave, sets the rhythm"></div>
+  <form class="group" id="wordForm">
+    <label class="visuallyHidden" for="word">Weave a word</label>
+    <input id="word" type="text" maxlength="24" placeholder="Weave a word" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+  </form>
+  <div class="group"><label class="visuallyHidden" for="pace">Pace</label><input id="pace" type="range" min="0" max="100" value="55" title="Pace (up and down arrows)"></div>
+</div>
+
+<script>
+"use strict";
+
+/* ---------- Cloth: what can be woven ---------- */
+
+const END_COUNT = 48;
+const BAR_SLOTS = 64;
+const THUMP_SLOT = 56;
+const SHED_SLOT = 59;
+const PLAIN = 1;
+const SILK = 2;
+
+// Each dye is a chord, so a striped cloth is a chord chart.
+const DYES = [
+  { name: "Bone, D major", weft: [240, 232, 214], room: [226, 96, 63], root: 38, tones: [2, 4, 6, 9, 11] },
+  { name: "Indigo, B minor", weft: [52, 84, 178], room: [242, 180, 160], root: 35, tones: [11, 1, 2, 6, 9] },
+  { name: "Madder, G major", weft: [205, 58, 44], room: [160, 206, 208], root: 43, tones: [7, 9, 11, 2, 6] },
+  { name: "Weld, A suspended", weft: [240, 184, 32], room: [126, 134, 205], root: 45, tones: [9, 11, 2, 4, 6] },
+  { name: "Walnut, E minor", weft: [140, 84, 52], room: [238, 203, 112], root: 40, tones: [4, 6, 7, 11, 2] },
+  { name: "Moss, B flat", weft: [70, 132, 82], room: [238, 168, 196], root: 34, tones: [10, 0, 2, 5, 9] }
+];
+
+const modulo = (value, size) => ((value % size) + size) % size;
+const mirrored = (value, size) => {
+  const position = modulo(value, size * 2);
+  return position < size ? position : size * 2 - 1 - position;
+};
+const WEAVES = [
+  { name: "Twill", isRaised: (end, pick) => modulo(end + pick, 4) < 2 },
+  { name: "Diamond", isRaised: (end, pick) => modulo(mirrored(end, 12) + mirrored(pick, 12), 6) < 3 },
+  { name: "Satin", isRaised: (end, pick) => modulo(end + 3 * pick, 8) === 0 },
+  { name: "Herringbone", isRaised: (end, pick) => modulo(mirrored(end, 8) + pick, 4) < 2 },
+  { name: "Basket", isRaised: (end, pick) => modulo((end >> 2) + (pick >> 2), 2) === 0 },
+  { name: "Tabby", isRaised: (end, pick) => modulo(end + pick, 2) === 0 }
+];
+const [TWILL, DIAMOND, SATIN, HERRINGBONE, BASKET, TABBY] = WEAVES.keys();
+const [BONE, INDIGO, MADDER, WELD, WALNUT, MOSS] = DYES.keys();
+
+const DYE_PLAN = [[BONE, 3], [INDIGO, 2], [BONE, 1], [MADDER, 4], [WELD, 2], [BONE, 3], [WALNUT, 2], [MADDER, 2], [INDIGO, 4], [WELD, 1], [MOSS, 3], [WELD, 2]];
+const WEAVE_PLAN = [[TWILL, 8], [DIAMOND, 12], [SATIN, 4], [HERRINGBONE, 8], [BASKET, 8], [TWILL, 4], [TABBY, 2], [DIAMOND, 12], [SATIN, 6]];
+
+// 5x7 letters, seven rows each, one base-32 digit per row.
+const GLYPHS = {
+  A: "ehhvhhh", B: "uhhuhhu", C: "ehggghe", D: "uhhhhhu", E: "vgguggv", F: "vgguggg", G: "ehgnhhf", H: "hhhvhhh", I: "e44444e",
+  J: "72222ic", K: "hikokih", L: "ggggggv", M: "hrllhhh", N: "hhpljhh", O: "ehhhhhe", P: "uhhuggg", Q: "ehhhlid", R: "uhhukih",
+  S: "fgge11u", T: "v444444", U: "hhhhhhe", V: "hhhhha4", W: "hhhllla", X: "hha4ahh", Y: "hhha444", Z: "v1248gv",
+  0: "ehjlphe", 1: "4c4444e", 2: "eh1248v", 3: "v2421he", 4: "26aiv22", 5: "vgu11he", 6: "68guhhe", 7: "v124888", 8: "ehhehhe", 9: "ehhf12c",
+  "!": "4444404", "?": "eh12404", ".": "00000cc", "-": "000v000", "'": "4480000", "&": "cik8lid", "♥": "0avve40", " ": "0000000"
+};
+
+function letterVowels(line) {
+  const letters = [...line];
+  const isVowel = (letter) => "AEIOU".includes(letter);
+  return letters.map((letter, index) =>
+    [letter, ...letters.slice(index + 1), ...letters.slice(0, index).reverse()].find(isVowel) || "U");
+}
+
+function blankRow(dye) {
+  return { dye, kinds: new Uint8Array(END_COUNT), letterAt: new Int8Array(END_COUNT).fill(-1), vowels: [], canvas: null, sway: 0, swayVelocity: 0 };
+}
+
+function wovenLine(line, dye, firstPick) {
+  const offset = Math.floor((END_COUNT - (line.length * 6 - 1)) / 2);
+  const vowels = letterVowels(line);
+  const isInked = (end, glyphRow) => {
+    const letter = line[Math.floor((end - offset) / 6)];
+    const column = modulo(end - offset, 6);
+    if (end < offset || !letter || column > 4 || glyphRow < 0 || glyphRow > 6) return false;
+    return ((parseInt(GLYPHS[letter][glyphRow], 32) >> (4 - column)) & 1) === 1;
+  };
+  const isNearInk = (end, glyphRow) => [-1, 0, 1].some((x) => [-1, 0, 1].some((y) => isInked(end + x, glyphRow + y)));
+  return Array.from({ length: 10 }, (_, index) => {
+    const glyphRow = 8 - index;
+    const row = blankRow(dye);
+    row.vowels = vowels;
+    row.isLettering = true;
+    for (let end = 0; end < END_COUNT; end++) {
+      const isInk = isInked(end, glyphRow);
+      const isSpeck = WEAVES[SATIN].isRaised(end, firstPick + index) && !isNearInk(end, glyphRow);
+      row.kinds[end] = isInk || isSpeck ? PLAIN : 0;
+      row.letterAt[end] = isInk ? Math.floor((end - offset) / 6) : -1;
+    }
+    return row;
+  });
+}
+
+function wrapWords(text) {
+  const cleaned = [...text.toUpperCase().replaceAll("<3", "♥")].filter((letter) => letter in GLYPHS).join("").trim();
+  const chunks = cleaned.split(/\s+/).flatMap((word) => word.match(/.{1,8}/g) || []);
+  return chunks.reduce((lines, chunk) => {
+    const last = lines[lines.length - 1];
+    const joined = `${last} ${chunk}`;
+    return last && joined.length <= 8 ? [...lines.slice(0, -1), joined] : [...lines, chunk];
+  }, []);
+}
+
+/* ---------- Weaver: decides the next pick ---------- */
+
+function planCursor(plan) {
+  let index = 0;
+  let remaining = plan[0][1];
+  return {
+    next() {
+      if (remaining === 0) {
+        index = (index + 1) % plan.length;
+        remaining = plan[index][1];
+      }
+      remaining--;
+      return plan[index][0];
+    },
+    hold(choice, pickCount) {
+      plan = [[choice, pickCount], ...plan.slice(index + 1), ...plan.slice(0, index + 1)].filter((step, position) => position === 0 || !step.isHeld);
+      plan[0].isHeld = true;
+      index = 0;
+      remaining = pickCount;
+    }
+  };
+}
+
+const weaver = { pick: 0, dye: BONE, weave: TWILL, dyePlan: planCursor(DYE_PLAN), weavePlan: planCursor(WEAVE_PLAN), lettering: [], silkEchoes: new Uint8Array(END_COUNT) };
+
+function threadSilk(row) {
+  weaver.silkEchoes.forEach((echoes, end) => {
+    if (echoes === 0) return;
+    weaver.silkEchoes[end]--;
+    if (echoes % 2 === 0) row.kinds[end] = SILK;
+  });
+  return row;
+}
+
+function weaveNextRow() {
+  weaver.pick++;
+  if (weaver.lettering.length > 0) return threadSilk(weaver.lettering.shift());
+  weaver.dye = weaver.dyePlan.next();
+  weaver.weave = weaver.weavePlan.next();
+  const row = blankRow(weaver.dye);
+  for (let end = 0; end < END_COUNT; end++) row.kinds[end] = WEAVES[weaver.weave].isRaised(end, weaver.pick) ? PLAIN : 0;
+  return threadSilk(row);
+}
+
+function queueWords(text) {
+  // Cloth grows upward, so the last line is woven first and the text reads down.
+  const lines = wrapWords(text).reverse();
+  lines.forEach((line) => weaver.lettering.push(...wovenLine(line, weaver.dye, weaver.pick)));
+  return lines.length > 0;
+}
+
+const MAX_ROWS = 130;
+const cloth = [];
+for (let i = 0; i < 90; i++) cloth.unshift(weaveNextRow());
+cloth.unshift(...wovenLine("LOOMSONG", BONE, 0).reverse());
+cloth.unshift(...[0, 1].map((pick) => {
+  const row = blankRow(BONE);
+  row.kinds.forEach((_, end) => { row.kinds[end] = WEAVES[TWILL].isRaised(end, 1 - pick) ? PLAIN : 0; });
+  return row;
+}));
+weaver.dyePlan = planCursor(DYE_PLAN);
+weaver.weavePlan = planCursor(WEAVE_PLAN);
+weaver.dye = BONE;
+
+/* ---------- Voice: synthesis ---------- */
+
+const GROUP_STEPS = [0, 1, 3, 2, 4, 5, 4, 6, 7, 6, 8, 9];
+const INNER_STEPS = [0, 2, 1, 3];
+const LOWEST_NOTE = 45;
+const dyeNotes = DYES.map((dye) => Array.from({ length: 48 }, (_, i) => LOWEST_NOTE + i).filter((note) => dye.tones.includes(note % 12)));
+const noteAt = (dye, end) => dyeNotes[dye][GROUP_STEPS[end >> 2] + INNER_STEPS[end % 4]];
+const frequencyOf = (note) => 440 * 2 ** ((note - 69) / 12);
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const VOWEL_FORMANTS = { A: [780, 1180, 2700], E: [430, 1850, 2550], I: [320, 2150, 2900], O: [460, 820, 2650], U: [340, 690, 2400] };
+
+let audio = null;
+
+function addPluckedString(samples, sampleRate, frequency, level) {
+  const damping = 0.42;
+  const period = sampleRate / frequency - damping;
+  const whole = Math.floor(period);
+  const fraction = period - whole;
+  const burstLength = whole + 1;
+  const ringSeconds = clamp(4.6 - frequency / 300, 1.3, 4.2);
+  const loopGain = 10 ** (-3 / (frequency * ringSeconds));
+  const string = new Float32Array(samples.length);
+  const burst = new Float32Array(burstLength);
+  let smoothed = 0;
+  for (let i = 0; i < burstLength; i++) {
+    smoothed += 0.38 * (Math.random() * 2 - 1 - smoothed);
+    burst[i] = smoothed;
+  }
+  const pluckDistance = Math.max(1, Math.floor(whole * 0.22));
+  let previous = 0;
+  for (let i = 0; i < string.length; i++) {
+    const excitation = i < burstLength ? burst[i] - burst[modulo(i - pluckDistance, burstLength)] : 0;
+    const near = i >= whole ? string[i - whole] : 0;
+    const far = i > whole ? string[i - whole - 1] : 0;
+    const delayed = near + (far - near) * fraction;
+    string[i] = excitation + loopGain * ((1 - damping) * delayed + damping * previous);
+    previous = delayed;
+    samples[i] += string[i] * level;
+  }
+}
+
+function normalize(samples, sampleRate) {
+  const peak = samples.reduce((highest, sample) => Math.max(highest, Math.abs(sample)), 0);
+  const fadeLength = sampleRate * 0.2;
+  samples.forEach((sample, i) => { samples[i] = sample / peak * Math.min(1, (samples.length - i) / fadeLength); });
+}
+
+function stringBuffer(context, note) {
+  const buffer = context.createBuffer(1, Math.floor(context.sampleRate * 2.6), context.sampleRate);
+  const samples = buffer.getChannelData(0);
+  addPluckedString(samples, context.sampleRate, frequencyOf(note), 1);
+  addPluckedString(samples, context.sampleRate, frequencyOf(note) * 1.0013, 0.55);
+  normalize(samples, context.sampleRate);
+  return buffer;
+}
+
+function silkBuffer(context, note) {
+  const buffer = context.createBuffer(1, Math.floor(context.sampleRate * 2.2), context.sampleRate);
+  const samples = buffer.getChannelData(0);
+  const partials = [[1, 1, 2.4], [2.005, 0.22, 3.6], [3.92, 0.3, 9], [9.1, 0.1, 26]];
+  partials.forEach(([ratio, level, decay]) => {
+    const step = 2 * Math.PI * frequencyOf(note) * ratio / context.sampleRate;
+    for (let i = 0; i < samples.length; i++) samples[i] += level * Math.sin(step * i) * Math.exp(-decay * i / context.sampleRate) * Math.min(1, i / 60);
+  });
+  normalize(samples, context.sampleRate);
+  return buffer;
+}
+
+function noiseBuffer(context, seconds) {
+  const buffer = context.createBuffer(1, Math.floor(context.sampleRate * seconds), context.sampleRate);
+  buffer.getChannelData(0).forEach((_, i, samples) => { samples[i] = Math.random() * 2 - 1; });
+  return buffer;
+}
+
+function roomImpulse(context) {
+  const seconds = 2.9;
+  const buffer = context.createBuffer(2, Math.floor(context.sampleRate * seconds), context.sampleRate);
+  [0, 1].forEach((channel) => {
+    const samples = buffer.getChannelData(channel);
+    let dulled = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const time = i / context.sampleRate;
+      const brightness = 0.06 + 0.5 * Math.exp(-time * 3.4);
+      dulled += brightness * (Math.random() * 2 - 1 - dulled);
+      samples[i] = dulled * Math.exp(-time * 2.3) * Math.min(1, time / 0.012);
+    }
+  });
+  return buffer;
+}
+
+function connectChain(...nodes) {
+  nodes.reduce((source, target) => { source.connect(target); return target; });
+  return nodes[0];
+}
+
+function gainNode(context, value) {
+  const node = context.createGain();
+  node.gain.value = value;
+  return node;
+}
+
+function filterNode(context, type, frequency, q) {
+  const node = context.createBiquadFilter();
+  node.type = type;
+  node.frequency.value = frequency;
+  node.Q.value = q;
+  return node;
+}
+
+function buildHum(context, output) {
+  const filter = filterNode(context, "lowpass", 260, 1.2);
+  const level = gainNode(context, 0);
+  const panner = context.createStereoPanner();
+  connectChain(filter, level, panner, output);
+  const voices = [["sawtooth", 1, 0.3, -4], ["sawtooth", 1, 0.3, 5], ["triangle", 2, 0.42, 0], ["sawtooth", 3, 0.09, 3], ["sine", 1, 0.5, 0]].map(([type, ratio, volume, detune]) => {
+    const oscillator = context.createOscillator();
+    oscillator.type = type;
+    oscillator.detune.value = detune;
+    oscillator.frequency.value = frequencyOf(DYES[BONE].root) * ratio;
+    connectChain(oscillator, gainNode(context, volume), filter);
+    oscillator.start();
+    return { oscillator, ratio };
+  });
+  return { filter, level, panner, voices };
+}
+
+function buildAudio() {
+  const context = new (window.AudioContext || window.webkitAudioContext)();
+  const master = gainNode(context, 0.9);
+  const limiter = context.createDynamicsCompressor();
+  limiter.threshold.value = -13;
+  limiter.ratio.value = 5;
+  limiter.attack.value = 0.004;
+  limiter.release.value = 0.22;
+  const analyser = context.createAnalyser();
+  analyser.fftSize = 1024;
+  connectChain(master, limiter, analyser, context.destination);
+  const dry = gainNode(context, 1);
+  dry.connect(master);
+  const reverb = context.createConvolver();
+  reverb.buffer = roomImpulse(context);
+  const reverbSend = gainNode(context, 0.34);
+  connectChain(dry, reverbSend, reverb, master);
+  const echo = context.createDelay(2);
+  echo.delayTime.value = 0.52;
+  const echoFeedback = gainNode(context, 0.36);
+  const echoSend = gainNode(context, 0.4);
+  connectChain(echoSend, echo, filterNode(context, "lowpass", 2600, 0.5), echoFeedback, echo);
+  echoFeedback.connect(dry);
+  const notes = [...new Set(dyeNotes.flatMap((scale) => scale.slice(0, 13)))];
+  return {
+    context, master, analyser, dry, echo, echoSend, hum: buildHum(context, dry), noise: noiseBuffer(context, 1),
+    strings: new Map(notes.map((note) => [note, stringBuffer(context, note)])),
+    silks: new Map(notes.map((note) => [note + 12, silkBuffer(context, note + 12)])),
+    waveform: new Float32Array(1024)
+  };
+}
+
+const panOf = (end) => (end / (END_COUNT - 1) - 0.5) * 1.3;
+
+function playString(time, note, end, velocity, ringSeconds) {
+  const { context, strings, dry } = audio;
+  const source = context.createBufferSource();
+  source.buffer = strings.get(note);
+  source.detune.value = (Math.random() - 0.5) * 5;
+  const level = gainNode(context, 0);
+  level.gain.setValueAtTime(velocity * 0.34, time);
+  level.gain.setTargetAtTime(0, time + ringSeconds, 0.16);
+  const panner = context.createStereoPanner();
+  panner.pan.value = panOf(end);
+  connectChain(source, filterNode(context, "lowpass", 500 + 6200 * velocity ** 1.5, 0.4), level, panner, dry);
+  source.start(time);
+  source.stop(time + ringSeconds + 1.1);
+}
+
+function playSilk(time, note, end, velocity) {
+  const { context, silks, dry, echoSend } = audio;
+  const source = context.createBufferSource();
+  source.buffer = silks.get(note + 12);
+  const level = gainNode(context, velocity * 0.21);
+  const panner = context.createStereoPanner();
+  panner.pan.value = panOf(end);
+  connectChain(source, level, panner, dry);
+  panner.connect(echoSend);
+  source.start(time);
+}
+
+function sing(time, note, end, vowel, seconds) {
+  const { context, dry, echoSend } = audio;
+  const envelope = gainNode(context, 0);
+  envelope.gain.setValueAtTime(0, time);
+  envelope.gain.linearRampToValueAtTime(0.2, time + 0.05);
+  envelope.gain.setTargetAtTime(0, time + seconds, 0.11);
+  const panner = context.createStereoPanner();
+  panner.pan.value = panOf(end) * 0.7;
+  connectChain(envelope, panner, dry);
+  panner.connect(echoSend);
+  const formants = VOWEL_FORMANTS[vowel].map((frequency, index) => {
+    const filter = filterNode(context, "bandpass", frequency, 6 + index * 3);
+    connectChain(filter, gainNode(context, [1.5, 0.95, 0.4][index]), envelope);
+    return filter;
+  });
+  const sungNote = note < 55 ? note + 12 : note;
+  const vibrato = context.createOscillator();
+  vibrato.frequency.value = 5.1 + Math.random();
+  const vibratoDepth = gainNode(context, 11);
+  vibrato.connect(vibratoDepth);
+  const voices = [-7, 6].map((detune) => {
+    const voice = context.createOscillator();
+    voice.type = "sawtooth";
+    voice.frequency.value = frequencyOf(sungNote);
+    voice.detune.setValueAtTime(detune - 60, time);
+    voice.detune.linearRampToValueAtTime(detune, time + 0.07);
+    vibratoDepth.connect(voice.detune);
+    formants.forEach((filter) => voice.connect(filter));
+    return voice;
+  });
+  [vibrato, ...voices].forEach((node) => { node.start(time); node.stop(time + seconds + 0.9); });
+}
+
+function playKnock(time, frequency, q, seconds, level, pan) {
+  const { context, noise, dry } = audio;
+  const source = context.createBufferSource();
+  source.buffer = noise;
+  const envelope = gainNode(context, 0);
+  envelope.gain.setValueAtTime(level, time);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, time + seconds);
+  const panner = context.createStereoPanner();
+  panner.pan.value = pan;
+  connectChain(source, filterNode(context, "bandpass", frequency, q), envelope, panner, dry);
+  source.start(time, Math.random() * 0.6);
+  source.stop(time + seconds + 0.02);
+}
+
+function playThump(time) {
+  const { context, dry } = audio;
+  const drum = context.createOscillator();
+  drum.frequency.setValueAtTime(128, time);
+  drum.frequency.exponentialRampToValueAtTime(48, time + 0.13);
+  const envelope = gainNode(context, 0);
+  envelope.gain.setValueAtTime(0.62, time);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, time + 0.36);
+  connectChain(drum, envelope, dry);
+  drum.start(time);
+  drum.stop(time + 0.4);
+  playKnock(time, 420, 0.8, 0.09, 0.5, 0);
+}
+
+function playLaunch(time, direction, dye) {
+  playKnock(time, 1150, 9, 0.07, 1.1, -0.7 * direction);
+  playKnock(time + 0.012, 610, 7, 0.09, 1.1, -0.7 * direction);
+  playString(time, dyeNotes[dye][0], 24, 0.62, 1.2);
+}
+
+function playHeddles(time) {
+  for (let i = 0; i < 5; i++) playKnock(time + i * 0.017 + Math.random() * 0.008, 3400 + Math.random() * 2600, 14, 0.035, 0.24, Math.random() - 0.5);
+}
+
+function bowWeft(time, row, direction, crossingSeconds) {
+  const { filter, level, panner, voices } = audio.hum;
+  const root = frequencyOf(DYES[row.dye].root);
+  voices.forEach(({ oscillator, ratio }) => oscillator.frequency.setTargetAtTime(root * ratio, time, 0.05));
+  level.gain.setTargetAtTime(0.17, time, crossingSeconds * 0.2);
+  level.gain.setTargetAtTime(0.035, time + crossingSeconds, 0.22);
+  filter.frequency.setTargetAtTime(900, time, crossingSeconds * 0.35);
+  filter.frequency.setTargetAtTime(240, time + crossingSeconds, 0.25);
+  panner.pan.setTargetAtTime(0.65 * direction, time, crossingSeconds * 0.4);
+}
+
+/* ---------- Transport: slot clock shared by ear and eye ---------- */
+
+const transport = { isPlaying: false, slot: 0, nextTime: 0, direction: 1, slotSeconds: 0.043, row: blankRow(BONE), pendingRow: null };
+const stage = { slot: 0, slotStart: 0, slotSeconds: 0.043, direction: 1, row: transport.row, isStarted: false };
+const cues = [];
+const cue = (time, action) => cues.push({ time, action });
+transport.row.kinds.forEach((_, end, kinds) => { kinds[end] = WEAVES[TWILL].isRaised(end, 2) ? PLAIN : 0; });
+
+function floatLength(kinds, end, direction) {
+  let length = 1;
+  while (kinds[end + direction * length] === kinds[end]) length++;
+  return length;
+}
+
+const accentAt = (slot) => {
+  if (slot % 16 === 0) return 0.95;
+  if (slot % 8 === 0) return 0.72;
+  return slot % 4 === 0 ? 0.56 : 0.4;
+};
+
+function soundEnd(row, slot, direction, time) {
+  const end = direction > 0 ? slot : END_COUNT - 1 - slot;
+  const kind = row.kinds[end];
+  if (kind === 0 || kind === row.kinds[end - direction]) return;
+  const length = floatLength(row.kinds, end, direction);
+  const isLetter = row.letterAt[end] >= 0;
+  const velocity = accentAt(slot) * (0.82 + Math.random() * 0.25) * (isLetter ? 1.15 : 1);
+  const note = noteAt(row.dye, end);
+  const ringSeconds = 0.12 + length * 0.22;
+  if (kind === SILK) playSilk(time, note, end, 0.55 + velocity * 0.5);
+  playString(time, note, end, velocity, ringSeconds);
+  cue(time, () => {
+    for (let i = 0; i < Math.min(length, 6); i++) shake(end + i * direction, velocity * (i === 0 ? 1 : 0.35), stage.shuttleY);
+  });
+}
+
+function singLetter(row, slot, direction, time) {
+  const end = direction > 0 ? slot : END_COUNT - 1 - slot;
+  const letter = row.letterAt[end];
+  if (letter < 0) return;
+  for (let behind = end - direction; behind >= 0 && behind < END_COUNT && Math.abs(behind - end) < 5; behind -= direction) {
+    if (row.letterAt[behind] === letter) return;
+  }
+  sing(time, noteAt(row.dye, end), end, row.vowels[letter], transport.slotSeconds * 6);
+}
+
+function runSlot(time) {
+  const { slot, direction, row, slotSeconds } = transport;
+  cue(time, () => Object.assign(stage, { slot, slotStart: time, slotSeconds, direction }));
+  if (slot === 0) {
+    playLaunch(time, direction, row.dye);
+    bowWeft(time, row, direction, slotSeconds * END_COUNT);
+  }
+  if (slot < END_COUNT) {
+    soundEnd(row, slot, direction, time + Math.random() * 0.004);
+    if (row.isLettering) singLetter(row, slot, direction, time);
+  }
+  if (slot === THUMP_SLOT) {
+    playThump(time);
+    cue(time, () => beatUp(row));
+  }
+  if (slot === SHED_SLOT) {
+    playHeddles(time);
+    transport.pendingRow = weaveNextRow();
+    const opened = transport.pendingRow;
+    cue(time, () => openShed(opened));
+  }
+}
+
+function advanceTransport() {
+  if (!audio || !transport.isPlaying) return;
+  const horizon = audio.context.currentTime + 0.14;
+  if (transport.nextTime < audio.context.currentTime - 0.3) transport.nextTime = audio.context.currentTime + 0.05;
+  while (transport.nextTime < horizon) {
+    const isWord = transport.row.isLettering;
+    transport.slotSeconds = paceSeconds() * (isWord ? 0.78 : 1);
+    runSlot(transport.nextTime);
+    transport.nextTime += transport.slotSeconds;
+    transport.slot++;
+    if (transport.slot < BAR_SLOTS) continue;
+    transport.slot = 0;
+    transport.direction *= -1;
+    transport.row = transport.pendingRow;
+  }
+}
+
+function visualTime() {
+  if (!audio) return 0;
+  return audio.context.currentTime - Math.min(0.2, audio.context.outputLatency || 0);
+}
+
+/* ---------- Eye: geometry and state ---------- */
+
+const canvas = document.getElementById("loom");
+const painter = canvas.getContext("2d");
+const beam = document.getElementById("beam");
+const prefersStillness = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const INK = [27, 26, 46];
+const SILK_COLOR = [255, 111, 174];
+const css = (color, alpha = 1) => `rgba(${color.map(Math.round).join(",")},${alpha})`;
+const blend = (from, to, amount) => from.map((channel, i) => channel + (to[i] - channel) * amount);
+const WHITE = [255, 255, 255];
+const BLACK = [16, 10, 24];
+
+const view = { width: 0, height: 0, scale: 1, clothX: 0, clothWidth: 0, cell: 0, rowHeight: 0, fellY: 0, visibleRows: 0 };
+const threads = Array.from({ length: END_COUNT }, () => ({ strength: 0, struckAt: 0, pluckY: 0, lift: 0, tint: 0, isSilk: false }));
+const presses = [];
+let room = [...DYES[BONE].room];
+let clothSlide = 0;
+
+function layOut() {
+  view.width = innerWidth;
+  view.height = innerHeight;
+  view.scale = Math.min(2, devicePixelRatio || 1);
+  canvas.width = Math.round(view.width * view.scale);
+  canvas.height = Math.round(view.height * view.scale);
+  const usableHeight = view.height - beam.offsetHeight;
+  const margin = clamp(view.width * 0.065, 16, 130);
+  view.clothWidth = Math.min(view.width - margin * 2, 1500, usableHeight * 1.95);
+  view.clothX = (view.width - view.clothWidth) / 2;
+  view.cell = view.clothWidth / END_COUNT;
+  view.rowHeight = view.cell * 0.94;
+  view.fellY = usableHeight * 0.5;
+  view.visibleRows = Math.ceil((usableHeight - view.fellY) / view.rowHeight) + 3;
+  stage.shuttleY = view.fellY - Math.max(34, view.fellY * 0.17);
+  document.getElementById("start").style.top = `${view.fellY * 0.46}px`;
+  cloth.forEach((row) => { row.canvas = null; });
+}
+
+function shake(end, strength, pluckY) {
+  const thread = threads[end];
+  if (!thread) return;
+  thread.strength = clamp(Math.max(strength, currentSwing(thread)), 0, 1.3);
+  thread.struckAt = performance.now() / 1000;
+  thread.pluckY = pluckY;
+  thread.tint = 1;
+}
+
+function currentSwing(thread) {
+  return thread.strength * Math.exp(-(performance.now() / 1000 - thread.struckAt) * 2.6);
+}
+
+function openShed(row) {
+  stage.row = row;
+  showChoices(row);
+}
+
+function beatUp(row) {
+  if (cloth[0]) cloth[0].canvas = null;
+  cloth.unshift(row);
+  cloth.length = Math.min(cloth.length, MAX_ROWS);
+  clothSlide = -view.rowHeight;
+  if (prefersStillness) return;
+  for (let k = 0; k < 6; k++) cloth[k].swayVelocity += stage.direction * (6 - k) * 5;
+}
+
+/* ---------- Eye: yarn ---------- */
+
+function yarnGradient(target, x0, y0, x1, y1, color) {
+  const gradient = target.createLinearGradient(x0, y0, x1, y1);
+  gradient.addColorStop(0, css(blend(color, BLACK, 0.5)));
+  gradient.addColorStop(0.36, css(blend(color, WHITE, 0.17)));
+  gradient.addColorStop(0.62, css(color));
+  gradient.addColorStop(1, css(blend(color, BLACK, 0.55)));
+  return gradient;
+}
+
+function drawTwist(target, x, y, width, height, slant, alpha) {
+  const spacing = Math.max(2.6, view.cell * 0.27);
+  target.save();
+  target.beginPath();
+  target.rect(x, y, width, height);
+  target.clip();
+  target.beginPath();
+  for (let i = -height; i < width + height; i += spacing) {
+    target.moveTo(x + i, y + height);
+    target.lineTo(x + i + height * slant, y);
+  }
+  target.strokeStyle = `rgba(12,8,24,${alpha})`;
+  target.lineWidth = Math.max(0.5, view.cell * 0.045);
+  target.stroke();
+  target.restore();
+}
+
+function drawWeftYarn(target, row, pad, y) {
+  const { clothWidth, rowHeight, cell } = view;
+  const seed = Math.sin(row.kinds.join("").length + clothWidth) * 0.02;
+  const color = blend(DYES[row.dye].weft, BLACK, 0.03 + seed + Math.random() * 0.06);
+  target.fillStyle = yarnGradient(target, 0, y, 0, y + rowHeight, color);
+  target.beginPath();
+  target.roundRect(pad - cell * 0.42, y + rowHeight * 0.03, clothWidth + cell * 0.84, rowHeight * 0.94, rowHeight * 0.45);
+  target.fill();
+  drawTwist(target, pad - cell * 0.2, y, clothWidth + cell * 0.4, rowHeight, 0.5, 0.17);
+  for (let end = 0; end < END_COUNT; end++) {
+    if (row.kinds[end]) continue;
+    const x = pad + end * cell;
+    const dip = target.createLinearGradient(x, 0, x + cell, 0);
+    dip.addColorStop(0, `rgba(14,8,26,${row.kinds[end - 1] ? 0.62 : 0.13})`);
+    dip.addColorStop(0.42, "rgba(255,255,255,.1)");
+    dip.addColorStop(1, `rgba(14,8,26,${row.kinds[end + 1] ? 0.62 : 0.13})`);
+    target.fillStyle = dip;
+    target.fillRect(x, y, cell, rowHeight);
+  }
+}
+
+function drawWarpFloats(target, row, newer, older, pad, y) {
+  const { rowHeight, cell } = view;
+  row.kinds.forEach((kind, end) => {
+    if (kind === 0) return;
+    const isAboveJoined = newer && newer.kinds[end] === kind;
+    const isBelowJoined = older && older.kinds[end] === kind;
+    const x = pad + (end + 0.05) * cell;
+    const top = y + (isAboveJoined ? -1 : rowHeight * 0.02);
+    const bottom = y + rowHeight * (isBelowJoined ? 1 : 0.98) + (isBelowJoined ? 1 : 0);
+    const color = kind === SILK ? SILK_COLOR : blend(INK, [66, 60, 112], 0.2 + 0.3 * Math.abs(Math.sin(end * 12.9)));
+    const [roundTop, roundBottom] = [isAboveJoined, isBelowJoined].map((isJoined) => (isJoined ? 0 : cell * 0.4));
+    target.fillStyle = yarnGradient(target, x, 0, x + cell * 0.9, 0, color);
+    target.beginPath();
+    target.roundRect(x, top, cell * 0.9, bottom - top, [roundTop, roundTop, roundBottom, roundBottom]);
+    target.fill();
+    target.save();
+    target.clip();
+    drawTwist(target, x, top, cell * 0.9, bottom - top, -0.7, kind === SILK ? 0.2 : 0.5);
+    target.restore();
+  });
+}
+
+const stripPad = () => Math.ceil(view.cell);
+
+function renderStrip(index) {
+  const row = cloth[index];
+  const pad = stripPad();
+  const strip = document.createElement("canvas");
+  strip.width = Math.ceil((view.clothWidth + pad * 2) * view.scale);
+  strip.height = Math.ceil((view.rowHeight + 2) * view.scale);
+  const target = strip.getContext("2d");
+  target.scale(view.scale, view.scale);
+  drawWeftYarn(target, row, pad, 1);
+  drawWarpFloats(target, row, cloth[index - 1], cloth[index + 1], pad, 1);
+  row.canvas = strip;
+}
+
+/* ---------- Eye: the loom in motion ---------- */
+
+function drawRoom() {
+  const target = DYES[stage.row.dye].room;
+  room = blend(room, target, prefersStillness ? 0.008 : 0.028);
+  painter.fillStyle = css(room);
+  painter.fillRect(0, 0, view.width, view.height);
+  const falloff = painter.createLinearGradient(0, 0, view.width * 0.5, view.fellY * 1.6);
+  falloff.addColorStop(0, "rgba(255,255,255,.2)");
+  falloff.addColorStop(1, "rgba(40,10,50,.13)");
+  painter.fillStyle = falloff;
+  painter.fillRect(0, 0, view.width, view.height);
+}
+
+const threadX = (end) => view.clothX + (end + 0.5) * view.cell;
+
+function traceThread(x, bend, pluckY, bottom) {
+  painter.moveTo(x, -4);
+  painter.quadraticCurveTo(x + bend * 2, pluckY, x, bottom);
+}
+
+function drawThread(end, now) {
+  const thread = threads[end];
+  const x = threadX(end);
+  const swing = currentSwing(thread) * view.cell * 0.62;
+  const bottom = view.fellY + 2 + Math.max(0, clothSlide);
+  const kind = stage.row.kinds[end];
+  const base = kind === SILK || weaver.silkEchoes[end] > 0 ? SILK_COLOR : INK;
+  const struck = blend(base, blend(DYES[stage.row.dye].weft, WHITE, 0.3), thread.tint * 0.85);
+  const thickness = view.cell * (0.25 + 0.14 * thread.lift);
+  if (thread.lift > 0.05) {
+    painter.beginPath();
+    traceThread(x + view.cell * 0.3 * thread.lift, 0, thread.pluckY || stage.shuttleY, bottom);
+    painter.strokeStyle = `rgba(30,8,36,${0.2 * thread.lift})`;
+    painter.lineWidth = thickness;
+    painter.stroke();
+  }
+  if (swing > 0.3) {
+    painter.beginPath();
+    traceThread(x, swing, thread.pluckY, bottom);
+    painter.quadraticCurveTo(x - swing * 2, thread.pluckY, x, -4);
+    painter.fillStyle = css(struck, 0.34);
+    painter.fill();
+  }
+  painter.beginPath();
+  traceThread(x, swing * Math.sin(now * (70 + end * 2.2)), thread.pluckY || stage.shuttleY, bottom);
+  painter.strokeStyle = css(struck);
+  painter.lineWidth = thickness;
+  painter.stroke();
+  thread.tint *= 0.93;
+}
+
+function drawHeddles() {
+  const { cell, fellY } = view;
+  const restY = fellY * 0.13;
+  const throwHeight = fellY * 0.07;
+  painter.fillStyle = css(INK, 0.16);
+  painter.fillRect(view.clothX - cell, restY - throwHeight * 1.9, view.clothWidth + cell * 2, 2);
+  threads.forEach((thread, end) => {
+    const y = restY - throwHeight * thread.lift;
+    const x = threadX(end);
+    painter.strokeStyle = css(INK, 0.55);
+    painter.lineWidth = 1;
+    painter.beginPath();
+    painter.moveTo(x, 0);
+    painter.lineTo(x, y);
+    painter.stroke();
+    painter.fillStyle = css(thread.lift > 0.5 ? DYES[stage.row.dye].weft : blend(room, INK, 0.55));
+    painter.strokeStyle = css(INK);
+    painter.lineWidth = Math.max(1, cell * 0.1);
+    painter.beginPath();
+    painter.ellipse(x, y, cell * 0.3, cell * 0.52, 0, 0, Math.PI * 2);
+    painter.fill();
+    painter.stroke();
+  });
+}
+
+function reedY(position) {
+  const rest = stage.shuttleY - Math.max(24, view.fellY * 0.11);
+  const reach = view.fellY - 5 - rest;
+  if (position < END_COUNT || !stage.isStarted) return rest;
+  if (position < THUMP_SLOT) return rest + reach * ((position - END_COUNT) / (THUMP_SLOT - END_COUNT)) ** 2.4;
+  const back = clamp((position - THUMP_SLOT) / 7, 0, 1);
+  return rest + reach * (1 - back) ** 2;
+}
+
+function drawReed(y) {
+  const { cell, clothX, clothWidth } = view;
+  const height = Math.max(12, cell * 0.95);
+  painter.fillStyle = "rgba(30,8,36,.2)";
+  painter.fillRect(clothX - cell * 0.9, y - height + 5, clothWidth + cell * 1.8, height + 3);
+  const wood = painter.createLinearGradient(0, y - height, 0, y);
+  wood.addColorStop(0, "#f3d5a2");
+  wood.addColorStop(0.5, "#dcae70");
+  wood.addColorStop(1, "#a87440");
+  painter.fillStyle = wood;
+  painter.beginPath();
+  painter.roundRect(clothX - cell, y - height, clothWidth + cell * 2, height, 3);
+  painter.fill();
+  painter.fillStyle = css(INK, 0.6);
+  for (let end = 0; end <= END_COUNT; end++) painter.fillRect(clothX + end * cell - 0.6, y - height * 0.72, 1.2, height * 0.5);
+}
+
+function shuttlePosition(position) {
+  const { cell, clothX, clothWidth } = view;
+  const overshoot = shuttleLength() * 0.62;
+  const travelled = () => {
+    if (position <= END_COUNT) return (position + 0.5) * cell;
+    if (position < 54) return clothWidth + overshoot * (1 - (1 - (position - END_COUNT) / 6) ** 2);
+    if (position < 60) return clothWidth + overshoot;
+    return clothWidth + overshoot * (1 - ((position - 60) / 4) ** 2);
+  };
+  const distance = stage.isStarted ? travelled() : -overshoot * 0.2;
+  return stage.direction > 0 ? clothX + distance : clothX + clothWidth - distance;
+}
+
+const shuttleLength = () => clamp(view.clothWidth * 0.13, 58, 170);
+
+function drawWeftInFlight(shuttleX, reedLine) {
+  const { clothX, clothWidth, fellY, cell, rowHeight } = view;
+  const startX = stage.direction > 0 ? clothX : clothX + clothWidth;
+  const span = shuttleX - startX;
+  if (span * stage.direction <= 0) return;
+  if (audio) audio.analyser.getFloatTimeDomainData(audio.waveform);
+  const slack = clamp((fellY - 8 - reedLine) / 60, 0, 1);
+  painter.beginPath();
+  for (let i = 0; i <= 160; i++) {
+    const along = i / 160;
+    const wave = audio ? audio.waveform[i * 5] : 0;
+    const resting = fellY - rowHeight * 0.4 + (stage.shuttleY - fellY + rowHeight * 0.4) * along ** 1.6;
+    const y = Math.max(resting, reedLine + rowHeight * 0.2) + wave * Math.sin(along * Math.PI) * view.fellY * 0.34 * slack;
+    painter.lineTo(startX + span * along, y);
+  }
+  const color = DYES[stage.row.dye].weft;
+  painter.lineJoin = "round";
+  painter.strokeStyle = css(blend(color, BLACK, 0.55));
+  painter.lineWidth = cell * 0.44 + 2;
+  painter.stroke();
+  painter.strokeStyle = css(color);
+  painter.lineWidth = cell * 0.44;
+  painter.stroke();
+}
+
+function drawShuttle(x) {
+  const length = shuttleLength();
+  const half = length / 2;
+  const girth = length * 0.115;
+  painter.save();
+  painter.translate(x, stage.shuttleY);
+  const traceHull = (dy) => {
+    painter.beginPath();
+    painter.moveTo(-half, dy);
+    painter.bezierCurveTo(-half * 0.6, dy - girth * 1.35, half * 0.6, dy - girth * 1.35, half, dy);
+    painter.bezierCurveTo(half * 0.6, dy + girth * 1.35, -half * 0.6, dy + girth * 1.35, -half, dy);
+  };
+  traceHull(7);
+  painter.fillStyle = "rgba(30,8,36,.28)";
+  painter.fill();
+  traceHull(0);
+  const wood = painter.createLinearGradient(0, -girth, 0, girth);
+  wood.addColorStop(0, "#fbe3b6");
+  wood.addColorStop(0.5, "#e0b070");
+  wood.addColorStop(1, "#9c6636");
+  painter.fillStyle = wood;
+  painter.fill();
+  painter.fillStyle = css(INK);
+  painter.beginPath();
+  painter.roundRect(-half * 0.5, -girth * 0.62, half, girth * 1.24, girth * 0.6);
+  painter.fill();
+  drawBobbin(half * 0.42, girth * 0.46, x);
+  painter.restore();
+}
+
+function drawBobbin(half, girth, spin) {
+  const color = DYES[stage.row.dye].weft;
+  painter.fillStyle = yarnGradient(painter, 0, -girth, 0, girth, color);
+  painter.beginPath();
+  painter.roundRect(-half, -girth, half * 2, girth * 2, girth * 0.5);
+  painter.fill();
+  painter.beginPath();
+  for (let x = -half + modulo(spin * 0.3, 4); x < half; x += 4) {
+    painter.moveTo(x, -girth);
+    painter.lineTo(x + 1.6, girth);
+  }
+  painter.strokeStyle = "rgba(14,8,26,.4)";
+  painter.lineWidth = 0.9;
+  painter.stroke();
+}
+
+function relaxCloth(seconds) {
+  const step = Math.min(seconds, 0.03);
+  clothSlide *= Math.exp(-step * 15);
+  for (let k = 0; k < view.visibleRows && k < cloth.length; k++) {
+    const row = cloth[k];
+    const above = k > 0 ? cloth[k - 1].sway : 0;
+    const below = cloth[k + 1] ? cloth[k + 1].sway : row.sway;
+    row.swayVelocity += ((above + below - 2 * row.sway) * 420 - row.sway * 34) * step;
+    row.swayVelocity *= Math.exp(-step * 3.4);
+  }
+  for (let k = 0; k < view.visibleRows && k < cloth.length; k++) cloth[k].sway = clamp(cloth[k].sway + cloth[k].swayVelocity * step, -view.cell * 1.5, view.cell * 1.5);
+}
+
+const rowTop = (index) => view.fellY + index * view.rowHeight + clothSlide;
+
+function drawCloth() {
+  const { clothX, clothWidth, fellY, height, cell } = view;
+  const pad = stripPad();
+  painter.fillStyle = "rgba(30,8,36,.22)";
+  painter.fillRect(clothX - cell * 0.4 + 9, fellY + 4, clothWidth + cell * 0.8, height);
+  painter.fillStyle = css(blend(INK, BLACK, 0.5));
+  painter.fillRect(clothX, fellY + clothSlide, clothWidth, height);
+  cloth.forEach((row, index) => {
+    if (index >= view.visibleRows) { row.canvas = null; return; }
+    if (!row.canvas) renderStrip(index);
+    painter.drawImage(row.canvas, clothX - pad + row.sway, rowTop(index) - 1, row.canvas.width / view.scale, row.canvas.height / view.scale);
+  });
+}
+
+function drawPresses(seconds) {
+  for (let i = presses.length - 1; i >= 0; i--) {
+    const press = presses[i];
+    const index = cloth.indexOf(press.row);
+    press.age += seconds;
+    if (press.age > 0.7 || index < 0) { presses.splice(i, 1); continue; }
+    const fade = 1 - press.age / 0.7;
+    const spread = view.cell * (0.1 + press.age * 1.6);
+    painter.strokeStyle = `rgba(255,255,255,${0.9 * fade})`;
+    painter.lineWidth = 1 + 2 * fade;
+    painter.beginPath();
+    painter.roundRect(view.clothX + press.end * view.cell + press.row.sway - spread, rowTop(index) - spread, view.cell + spread * 2, view.rowHeight + spread * 2, view.cell * 0.4 + spread);
+    painter.stroke();
+  }
+}
+
+let previousFrame = performance.now();
+
+function drawFrame(timestamp) {
+  const seconds = Math.min(0.1, Math.max(0, timestamp - previousFrame) / 1000);
+  previousFrame = timestamp;
+  const heard = visualTime();
+  const due = cues.filter(({ time }) => time <= heard);
+  due.forEach((entry) => { cues.splice(cues.indexOf(entry), 1); entry.action(); });
+  const position = stage.slot + clamp((heard - stage.slotStart) / stage.slotSeconds, 0, 1);
+  relaxCloth(seconds);
+  threads.forEach((thread, end) => { thread.lift += ((stage.row.kinds[end] ? 1 : 0) - thread.lift) * (1 - Math.exp(-seconds * 20)); });
+  painter.setTransform(view.scale, 0, 0, view.scale, 0, 0);
+  drawRoom();
+  const now = timestamp / 1000;
+  const drawThreads = (isRaised) => threads.forEach((thread, end) => { if ((thread.lift > 0.5) === isRaised) drawThread(end, now); });
+  const reedLine = reedY(position);
+  const shuttleX = shuttlePosition(position);
+  drawThreads(false);
+  if (stage.isStarted && position < THUMP_SLOT) drawWeftInFlight(shuttleX, reedLine);
+  drawShuttle(shuttleX);
+  drawReed(reedLine);
+  drawThreads(true);
+  drawHeddles();
+  drawCloth();
+  drawPresses(seconds);
+  requestAnimationFrame(drawFrame);
+}
+
+/* ---------- Hands ---------- */
+
+const hand = { x: 0, y: 0, isPressed: false, cellKey: "" };
+const isAudible = () => audio !== null && audio.context.state === "running";
+
+function pluckThread(end, y, speed) {
+  const velocity = hand.isPressed ? clamp(0.6 + speed * 0.012, 0.6, 1) : clamp(0.22 + speed * 0.008, 0.22, 0.55);
+  shake(end, velocity, clamp(y, 30, view.fellY - 12));
+  if (!isAudible()) return;
+  const time = audio.context.currentTime;
+  const note = noteAt(stage.row.dye, end);
+  playString(time, note, end, velocity, hand.isPressed ? 1.6 : 0.9);
+  if (!hand.isPressed) return;
+  playSilk(time, note, end, velocity * 0.9);
+  weaver.silkEchoes[end] = 6;
+  finishHint("pluck");
+}
+
+function rubCloth(x, y, deltaX) {
+  const index = Math.floor((y - view.fellY - clothSlide) / view.rowHeight);
+  const end = Math.floor((x - view.clothX) / view.cell);
+  const row = cloth[index];
+  if (!row || end < 0 || end >= END_COUNT) return;
+  if (!prefersStillness) row.swayVelocity += clamp(deltaX * 9, -260, 260);
+  const cellKey = `${end}:${index}`;
+  if (cellKey === hand.cellKey) return;
+  hand.cellKey = cellKey;
+  if (!isAudible()) return;
+  const time = audio.context.currentTime;
+  playKnock(time, 2300, 0.7, 0.05, 0.05, panOf(end));
+  if (row.kinds[end] === 0) return;
+  presses.push({ row, end, age: 0 });
+  const note = noteAt(row.dye, end);
+  const velocity = hand.isPressed ? 0.7 : 0.4;
+  if (row.kinds[end] === SILK) playSilk(time, note, end, velocity);
+  if (row.letterAt[end] >= 0 && hand.isPressed) sing(time, note, end, row.vowels[row.letterAt[end]], 0.22);
+  playString(time, note, end, velocity, 0.45);
+  finishHint("rub");
+}
+
+function moveHand(event) {
+  const from = hand.x;
+  const { clientX: x, clientY: y } = event;
+  const deltaX = x - from;
+  Object.assign(hand, { x, y });
+  if (y >= view.fellY) { rubCloth(x, y, deltaX); return; }
+  const crossed = threads.map((_, end) => end).filter((end) => (threadX(end) - from) * (threadX(end) - x) < 0);
+  const ordered = deltaX < 0 ? crossed.reverse() : crossed;
+  if (ordered.length < 16) ordered.forEach((end) => pluckThread(end, y, Math.abs(deltaX)));
+}
+
+canvas.addEventListener("pointerdown", (event) => {
+  const isFirstTouch = !stage.isStarted;
+  startLoom();
+  document.activeElement.blur();
+  canvas.setPointerCapture(event.pointerId);
+  Object.assign(hand, { x: event.clientX, y: event.clientY, isPressed: true, cellKey: "" });
+  if (isFirstTouch) return;
+  if (event.clientY >= view.fellY) { rubCloth(event.clientX, event.clientY, 0); return; }
+  const nearest = Math.round((event.clientX - view.clothX) / view.cell - 0.5);
+  if (nearest >= 0 && nearest < END_COUNT) pluckThread(nearest, event.clientY, 20);
+});
+canvas.addEventListener("pointerenter", (event) => Object.assign(hand, { x: event.clientX, y: event.clientY }));
+canvas.addEventListener("pointermove", moveHand);
+["pointerup", "pointercancel"].forEach((type) => canvas.addEventListener(type, () => { hand.isPressed = false; }));
+
+/* ---------- Beam: controls and hints ---------- */
+
+const startLabel = document.getElementById("start");
+const hintLabel = document.getElementById("hint");
+const wordInput = document.getElementById("word");
+const paceInput = document.getElementById("pace");
+const pauseButton = document.getElementById("pause");
+const muteButton = document.getElementById("mute");
+const paceSeconds = () => 0.068 - 0.00045 * Number(paceInput.value);
+const dyeButtons = [];
+const weaveButtons = [];
+const hints = [
+  { id: "pluck", text: "Drag across the threads. What you pluck gets woven in pink silk." },
+  { id: "word", text: "Type a word and the loom will sing it into the cloth." },
+  { id: "rub", text: "Stroke the finished cloth to hear it again." }
+];
+let hintTimer = 0;
+
+function showNextHint(delayMs) {
+  clearTimeout(hintTimer);
+  hintLabel.classList.remove("isShown");
+  if (hints.length === 0) return;
+  hintTimer = setTimeout(() => {
+    hintLabel.textContent = hints[0].text;
+    hintLabel.classList.add("isShown");
+    hintTimer = setTimeout(() => { hints.shift(); showNextHint(7000); }, 9000);
+  }, delayMs);
+}
+
+function finishHint(id) {
+  const position = hints.findIndex((hint) => hint.id === id);
+  if (position < 0) return;
+  hints.splice(position, 1);
+  if (position === 0) showNextHint(5000);
+}
+
+function showChoices(row) {
+  dyeButtons.forEach((button, index) => button.setAttribute("aria-pressed", String(index === row.dye)));
+  weaveButtons.forEach((button, index) => button.setAttribute("aria-pressed", String(index === weaver.weave)));
+}
+
+function startLoom() {
+  if (stage.isStarted) return;
+  audio = buildAudio();
+  audio.context.resume();
+  stage.isStarted = true;
+  startLabel.classList.add("isGone");
+  startLabel.inert = true;
+  transport.nextTime = audio.context.currentTime + 0.12;
+  transport.isPlaying = true;
+  stage.slotStart = transport.nextTime;
+  setInterval(advanceTransport, 25);
+  showNextHint(6000);
+}
+
+function restShuttle() {
+  if (!stage.isStarted) { startLoom(); return; }
+  transport.isPlaying = !transport.isPlaying;
+  pauseButton.setAttribute("aria-pressed", String(!transport.isPlaying));
+  const now = audio.context.currentTime;
+  transport.nextTime = now + 0.06;
+  audio.hum.level.gain.cancelScheduledValues(now);
+  audio.hum.level.gain.setTargetAtTime(transport.isPlaying ? 0.1 : 0, now, 0.2);
+}
+
+function chooseDye(index) {
+  startLoom();
+  weaver.dyePlan.hold(index, 14);
+  weaver.dye = index;
+  dyeButtons.forEach((button, position) => button.setAttribute("aria-pressed", String(position === index)));
+}
+
+function chooseWeave(index) {
+  startLoom();
+  weaver.weavePlan.hold(index, 14);
+  weaver.weave = index;
+  weaveButtons.forEach((button, position) => button.setAttribute("aria-pressed", String(position === index)));
+}
+
+function makeButton(parent, className, name, onChoose) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.title = name;
+  button.setAttribute("aria-label", name);
+  button.setAttribute("aria-pressed", "false");
+  button.addEventListener("click", onChoose);
+  document.getElementById(parent).append(button);
+  return button;
+}
+
+DYES.forEach((dye, index) => {
+  const button = makeButton("dyes", "dye", `${dye.name} (${index + 1})`, () => chooseDye(index));
+  button.append(document.createElement("i"));
+  button.style.setProperty("--dye", css(dye.weft));
+  dyeButtons.push(button);
+});
+
+WEAVES.forEach((weave, index) => {
+  const button = makeButton("weaves", "weave", weave.name, () => chooseWeave(index));
+  const icon = document.createElement("canvas");
+  icon.width = icon.height = 66;
+  const target = icon.getContext("2d");
+  target.fillStyle = "#f0e8d6";
+  target.fillRect(0, 0, 66, 66);
+  target.fillStyle = "#1b1a2e";
+  for (let cell = 0; cell < 121; cell++) if (weave.isRaised(cell % 11, Math.floor(cell / 11))) target.fillRect((cell % 11) * 6, Math.floor(cell / 11) * 6, 6, 6);
+  button.append(icon);
+  weaveButtons.push(button);
+});
+
+function submitWord() {
+  const text = wordInput.value;
+  wordInput.value = "";
+  startLoom();
+  if (queueWords(text)) finishHint("word");
+}
+
+let wordTimer = 0;
+wordInput.addEventListener("input", () => {
+  clearTimeout(wordTimer);
+  if (wordInput.value.trim()) wordTimer = setTimeout(submitWord, 2600);
+});
+document.getElementById("wordForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  clearTimeout(wordTimer);
+  submitWord();
+});
+
+startLabel.addEventListener("click", startLoom);
+pauseButton.addEventListener("click", restShuttle);
+muteButton.addEventListener("click", () => {
+  startLoom();
+  const isMuted = muteButton.getAttribute("aria-pressed") !== "true";
+  muteButton.setAttribute("aria-pressed", String(isMuted));
+  audio.master.gain.setTargetAtTime(isMuted ? 0 : 0.9, audio.context.currentTime, 0.03);
+});
+beam.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (button && event.detail > 0) button.blur();
+});
+
+const stepWeave = (step) => chooseWeave(modulo(weaver.weave + step, WEAVES.length));
+const stepPace = (step) => { paceInput.value = String(Number(paceInput.value) + step); };
+const KEY_ACTIONS = {
+  " ": restShuttle, ArrowLeft: () => stepWeave(-1), ArrowRight: () => stepWeave(1), ArrowUp: () => stepPace(8), ArrowDown: () => stepPace(-8)
+};
+
+document.addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.target === wordInput || event.target === paceInput) return;
+  const isOnButton = event.target.closest && event.target.closest("button");
+  if (isOnButton && (event.key === " " || event.key === "Enter")) return;
+  const action = KEY_ACTIONS[event.key];
+  if (action) { event.preventDefault(); action(); return; }
+  if (/^[1-6]$/.test(event.key)) { chooseDye(Number(event.key) - 1); return; }
+  if (event.key === "Enter") { startLoom(); return; }
+  if (!/^[a-z!?&<'.-]$/i.test(event.key)) return;
+  startLoom();
+  wordInput.focus();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (!audio) return;
+  if (document.hidden) { audio.context.suspend(); return; }
+  audio.context.resume();
+});
+addEventListener("resize", layOut);
+new ResizeObserver(layOut).observe(beam);
+
+layOut();
+showChoices(stage.row);
+requestAnimationFrame(drawFrame);
+</script>
+</body>
+</html>

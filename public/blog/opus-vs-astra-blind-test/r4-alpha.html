@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plink · Musical Marble Run</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#100e1c;color:#fff8ef;font:600 14px system-ui,sans-serif;height:100dvh;display:flex;flex-direction:column;user-select:none}
+header,footer,button,label,nav,div{display:flex;align-items:center}
+header,footer{gap:clamp(8px,2vw,28px);padding:14px 3vw;background:#191726}
+header{border-bottom:1px solid #ffffff12}
+footer{border-top:1px solid #ffffff12;justify-content:center}
+h1{margin:0 auto 0 0;display:flex;align-items:center;gap:8px;font-size:29px;letter-spacing:-1.6px}
+button,select{cursor:pointer;border:0;color:#d6d2e6;background:transparent;font:inherit;border-radius:11px;height:40px;padding:0 14px}
+button,label{gap:7px;justify-content:center}
+button:hover,select:hover{background:#ffffff12;color:white}
+button[aria-pressed=true]{background:#ffad88;color:#271727}
+svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linejoin:round;stroke-linecap:round}
+h1 svg{width:32px;height:35px}
+nav,select,#sound,#pause{background:#282538;border:1px solid #ffffff14;border-radius:12px}
+nav{padding:4px;gap:2px;border-radius:15px}
+select{padding:0 6px}
+#sound{color:#ffb698;border-color:#ffb69866}
+#sound[aria-pressed=true]{background:#ffad88;color:#281728}
+#pause{padding:0;width:40px}
+#pause[aria-pressed=true]{color:#ffb698}
+label{color:#bab5cd;font-size:12px}
+input{width:clamp(60px,10vw,145px);accent-color:#ffae8c;cursor:pointer}
+output{min-width:52px;font-variant-numeric:tabular-nums}
+canvas{display:block;touch-action:none;width:100%;flex:1;min-height:0;cursor:crosshair;background:radial-gradient(ellipse at 50% 30%,#211b36,transparent 76%),#100e1d}
+@media(max-width:760px){
+header,footer{padding:9px 2vw;gap:7px}
+button{padding:0 9px;font-size:13px}
+select{font-size:12px}
+h1{font-size:24px}
+}
+@media(max-width:590px){
+header{flex-wrap:wrap}
+label{order:4;width:100%}
+input{width:50%}
+button{flex-direction:column;gap:3px;font-size:11px;padding:0 7px;height:45px}
+#sound{flex-direction:row;height:40px}
+nav{flex:1}nav button{flex:1}
+}
+@media(max-height:450px){header,footer{padding-block:3px}button,select,#pause{height:33px}nav{padding:1px}}
+</style>
+</head>
+<body>
+<header>
+<h1><svg viewBox="0 0 32 34" aria-hidden="true"><circle cx="9" cy="5" r="4.5" stroke="none" fill="#fff3cc"/><path d="M4 14L25 20" stroke-width="6" stroke="#ff997c"/><path d="M7 30L18 27" stroke-width="6" stroke="#80e4d9"/></svg>Plink</h1>
+<select aria-label="Musical scale" id="scale"><option>Pentatonic</option><option>Major</option><option>Minor</option><option>Hirajoshi</option></select>
+<label><svg viewBox="0 0 24 24"><path d="M4 20L9 4H15L20 20Z M11 16L20 5 M8 16H16"/></svg><input aria-label="Tempo" type="range" min="32" max="200" value="104" id="tempo"><output for="tempo">104 BPM</output></label>
+<button aria-label="Pause or resume" title="Pause or resume" id="pause" aria-pressed="false"></button>
+<button id="sound" aria-pressed="false"></button>
+</header>
+<canvas aria-label="Marble run. Drag the top dispensers to move them. Choose a tool below to edit."></canvas>
+<footer>
+<nav aria-label="Build tools">
+<button aria-pressed="true" title="Click to add or remove a peg"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>Peg</button>
+<button title="Drag to draw a rail"><svg viewBox="0 0 24 24"><path d="M3 16L16 3Q21 1 21 8L8 21Q2 23 3 16Z"/></svg>Rail</button>
+<button title="Click or drag to drop marbles"><svg viewBox="0 0 24 24"><circle cx="12" cy="16" r="6"/><path d="M8 3V7M12 2V5M16 4V7"/></svg>Drop</button>
+<button title="Drag over pieces to remove them"><svg viewBox="0 0 24 24"><path d="M3 14L14 3L21 10L11 20H9ZM7 10L14 17M9 20H21"/></svg>Erase</button>
+</nav>
+<div>
+<button id="clear"><svg viewBox="0 0 24 24"><path d="M3 6H21M9 6V3H15V6M6 6L7 21H17L18 6M10 10V17M14 10V17"/></svg>Clear</button>
+<button id="reset"><svg viewBox="0 0 24 24"><path d="M4 5V11H10M4 11A8 8 0 1 1 6 18"/></svg>Reset</button>
+</div>
+</footer>
+<script>
+'use strict'
+const get=selector=>document.querySelector(selector)
+const canvas=get('canvas'), brush=canvas.getContext('2d')
+const colors=['#ff8b81','#ffc277','#ffe397','#74e6cc','#79cfff','#b99aff','#f195cd']
+const scales=[[0,2,4,7,9],[0,2,4,5,7,9,11],[0,2,3,5,7,8,10],[0,2,3,7,8]]
+let audio,master,enabled=false,paused=false
+function updateIcons(){
+ get('#sound').innerHTML='<svg viewBox="0 0 24 24"><path d="M3 9H7L13 4V20L7 15H3Z '+(enabled?'M16 8Q20 12 16 16M19 5Q26 12 19 19':'M17 10L22 15M22 10L17 15')+'"/></svg>Sound'
+ get('#pause').innerHTML='<svg viewBox="0 0 24 24"><path fill="currentColor" d="'+(paused?'M6 4L20 12L6 20Z':'M6 5H9V19H6ZM15 5H18V19H15Z')+'"/></svg>'
+ get('#sound').ariaPressed=String(enabled)
+ get('#pause').ariaPressed=String(paused)
+}
+updateIcons()
+get('#pause').onclick=()=>{paused=!paused;updateIcons()}
+get('#sound').onclick=async()=>{
+ if(!audio){
+  audio=new AudioContext()
+  master=audio.createGain()
+  const compressor=audio.createDynamicsCompressor(), echo=audio.createDelay(), feedback=audio.createGain()
+  echo.delayTime.value=.276
+  feedback.gain.value=.19
+  echo.connect(feedback).connect(echo)
+  feedback.connect(compressor)
+  master.connect(echo)
+  master.connect(compressor).connect(audio.destination)
+ }
+ await audio.resume()
+ enabled=!enabled
+ master.gain.setTargetAtTime(enabled?.74:0,audio.currentTime,.012)
+ updateIcons()
+ if(enabled) tone(.5,.5,.65,false)
+}
+function tone(x,y,strength,rail){
+ if(!enabled||warming)return
+ const scale=scales[get('#scale').selectedIndex]
+ const degree=Math.round((.7*x+.3*(1-y))*scale.length*2)
+ const frequency=196*2**(Math.floor(degree/scale.length)+scale[degree%scale.length]/12)
+ const pan=audio.createStereoPanner(), now=audio.currentTime
+ pan.pan.value=(x-.5)*1.6
+ pan.connect(master)
+ for(const [ratio,volume,decay] of [[1,.19,rail?1.6:1.05],[2,.06*strength,.46],[rail?3.01:4.07,.085*strength,.14]]){
+  const oscillator=audio.createOscillator(), gain=audio.createGain()
+  oscillator.frequency.value=frequency*ratio
+  gain.gain.setValueAtTime(0,now)
+  gain.gain.linearRampToValueAtTime(volume*strength,now+.003)
+  gain.gain.exponentialRampToValueAtTime(.00001,now+decay)
+  oscillator.connect(gain).connect(pan)
+  oscillator.start(now)
+  oscillator.stop(now+decay)
+ }
+}
+let width,height,unit,pieces=[],balls=[],ripples=[],sources=[],time=0,beat=0,sequence=0
+const clamp=(value,min=0,max=1)=>Math.max(min,Math.min(max,value))
+function resize(){
+ const ratio=Math.min(devicePixelRatio,2)
+ const previous=width
+ width=canvas.clientWidth
+ height=canvas.clientHeight
+ unit=Math.min(width/720,height/430)*1.15
+ canvas.width=width*ratio
+ canvas.height=height*ratio
+ brush.setTransform(ratio,0,0,ratio,0,0)
+ brush.lineCap='round'
+ if(previous)balls=[]
+}
+function add(x,y,endX=x,endY=y){
+ pieces.push({x,y,endX,endY,color:colors[Math.min(6,Math.floor((x+endX)*3.5))],hit:-10,rail:x!==endX||y!==endY})
+}
+function drop(x,y){
+ balls.push({x:x*width,y:y*height,vx:(Math.random()-.5)*60*unit,vy:20*unit,born:time,trail:[]})
+ if(balls.length>90)balls.shift()
+}
+function clearBoard(){pieces=[];balls=[];ripples=[]}
+let warming=false
+function reset(){
+ warming=true
+ clearBoard()
+ sources=[.2,.5,.8]
+ for(const [row,columns] of [[.18,[.11,.21,.39,.49,.61,.79,.89]],[.31,[.28,.44,.56,.72]],[.45,[.095,.2,.36,.5,.64,.8,.905]],[.59,[.14,.29,.43,.57,.71,.86]],[.73,[.08,.22,.36,.5,.64,.78,.92]],[.86,[.28,.44,.56,.72]]]){
+  for(const column of columns)add(column,row)
+ }
+ for(const [x,y,endX,endY] of [[.055,.27,.19,.36],[.31,.275,.38,.215],[.24,.49,.33,.55],[.455,.395,.405,.46],[.055,.61,.16,.695],[.33,.66,.44,.73],[.12,.815,.235,.9]]){
+  add(x,y,endX,endY)
+  add(1-x,y,1-endX,endY)
+ }
+ beat=0
+ for(let i=0;i<800;i++)step(1/240)
+ warming=false
+}
+function nearest(piece,x,y){
+ const dx=(piece.endX-piece.x)*width,dy=(piece.endY-piece.y)*height
+ const left=piece.x*width,top=piece.y*height
+ const factor=piece.rail?clamp(((x-left)*dx+(y-top)*dy)/(dx*dx+dy*dy)):0
+ return [left+factor*dx,top+factor*dy]
+}
+function collide(ball,piece){
+ const [x,y]=nearest(piece,ball.x,ball.y)
+ const distance=Math.hypot(ball.x-x,ball.y-y)
+ const radius=(piece.rail?10:14)*unit
+ if(distance>=radius)return
+ const nx=distance?(ball.x-x)/distance:0,ny=distance?(ball.y-y)/distance:-1
+ ball.x=x+nx*radius
+ ball.y=y+ny*radius
+ const impact=-(ball.vx*nx+ball.vy*ny)
+ if(impact<=0)return
+ ball.vx+=nx*impact*1.78
+ ball.vy+=ny*impact*1.78
+ if(impact<12*unit)return
+ piece.hit=time
+ const strength=clamp(impact/(340*unit),.15,1)
+ ripples.push({x,y,color:piece.color,born:time,strength})
+ tone(x/width,y/height,strength,piece.rail)
+}
+function advance(ball,seconds){
+ ball.vy+=610*unit*seconds
+ ball.x+=ball.vx*seconds
+ ball.y+=ball.vy*seconds
+ if(ball.x<6*unit||ball.x>width-6*unit){
+  ball.vx*=-.86
+  ball.x=clamp(ball.x,6*unit,width-6*unit)
+ }
+ for(const piece of pieces)collide(ball,piece)
+ return ball.y<height+10*unit&&time-ball.born<9
+}
+function step(seconds){
+ time+=seconds
+ beat-=seconds*Number(get('#tempo').value)/60
+ if(beat<=0){
+  drop(sources[[0,2,1,0,1,2][sequence++%6]],.085)
+  beat+=.5
+ }
+ balls=balls.filter(ball=>advance(ball,seconds))
+ ripples=ripples.filter(ring=>time-ring.born<.45)
+}
+function circle(x,y,radius,color,stroke=0){
+ brush.beginPath()
+ brush.arc(x,y,radius*unit,0,Math.PI*2)
+ if(stroke){
+  brush.strokeStyle=color
+  brush.lineWidth=stroke*unit
+  brush.stroke()
+  return
+ }
+ brush.fillStyle=color
+ brush.fill()
+}
+function line(x,y,a,b,size,color){
+ brush.beginPath()
+ brush.moveTo(x,y)
+ brush.lineTo(a,b)
+ brush.strokeStyle=color
+ brush.lineWidth=size*unit
+ brush.stroke()
+}
+function drawPiece(piece){
+ const x=piece.x*width,y=piece.y*height,a=piece.endX*width,b=piece.endY*height
+ const pulse=clamp(1-(time-piece.hit)*4), color=piece.color
+ brush.shadowColor=color
+ brush.shadowBlur=(5+20*pulse)*unit
+ if(piece.rail){
+  line(x,y,a,b,8,color)
+  brush.shadowBlur=0
+  line(x,y-unit,a,b-unit,2.5,'#ffffff60')
+  for(const [left,top] of [[x,y],[a,b]])circle(left,top,1.9,'#19122eaa')
+  return
+ }
+ circle(x,y,8+pulse*2,color)
+ brush.shadowBlur=0
+ circle(x,y,6.4,'#201934')
+ circle(x,y,4.2,color)
+ circle(x-unit,y-unit,1.6,'#ffffffa0')
+ if(pulse)circle(x,y,8*pulse,'white')
+}
+function drawBall(ball){
+ if(!paused){
+  ball.trail.push([ball.x,ball.y])
+  if(ball.trail.length>12)ball.trail.shift()
+ }
+ for(let i=0;i<ball.trail.length;i++){
+  const [x,y]=ball.trail[i]
+  circle(x,y,i*.44,'rgba(255,213,161,'+i*.014+')')
+ }
+ const {x,y}=ball
+ brush.shadowBlur=16*unit
+ brush.shadowColor='#ffba69'
+ circle(x,y,6.3,'#ffce87')
+ brush.shadowBlur=0
+ circle(x,y-unit,5.4,'#fff5d6')
+ circle(x-unit,y-2*unit,3,'white')
+}
+function drawSource(position){
+ const x=position*width,y=.055*height
+ brush.save()
+ brush.translate(x,y)
+ brush.scale(unit,unit)
+ brush.fillStyle='#413957'
+ brush.strokeStyle='#857b9b'
+ brush.lineWidth=1
+ brush.beginPath()
+ brush.moveTo(-19,-8)
+ brush.lineTo(19,-8)
+ brush.lineTo(10,8)
+ brush.lineTo(-10,8)
+ brush.closePath()
+ brush.fill()
+ brush.stroke()
+ brush.fillStyle='#ffb895'
+ brush.fillRect(-9,7,18,3)
+ for(let i=-1;i<=1;i++)brush.fillRect(i*5-1,-4,2,6)
+ brush.restore()
+}
+function draw(){
+ brush.clearRect(0,0,width,height)
+ const spacing=Math.max(17,24*unit)
+ brush.fillStyle='#ffffff20'
+ for(let x=width/2%spacing;x<width;x+=spacing){
+  for(let y=spacing/2;y<height;y+=spacing)brush.fillRect(x,y,1.5,1.5)
+ }
+ for(const source of sources)drawSource(source)
+ for(const piece of pieces)drawPiece(piece)
+ for(const ring of ripples){
+  const age=(time-ring.born)/.45
+  brush.globalAlpha=(1-age)*.88
+  const radius=10+age*(21+ring.strength*20)
+  circle(ring.x,ring.y,radius,ring.color,1.6*(1-age))
+  for(let i=0;i<6;i++){
+   const reach=radius*unit*1.3
+   circle(ring.x+Math.cos(i*1.047)*reach,ring.y+Math.sin(i*1.047)*reach,1.7*(1-age),ring.color)
+  }
+  brush.globalAlpha=1
+ }
+ for(const ball of balls)drawBall(ball)
+ if(start&&tool===1&&moving<0){
+  line(start.x,start.y,pointer.x,pointer.y,8,'#ffead7bb')
+ }
+}
+let tool=0,start,pointer,moving=-1,lastDrop=0
+const buttons=document.querySelectorAll('nav button')
+buttons.forEach((button,index)=>button.onclick=()=>{
+ tool=index
+ buttons.forEach(candidate=>candidate.ariaPressed=String(candidate===button))
+})
+function position(event){
+ const bounds=canvas.getBoundingClientRect()
+ return {x:clamp(event.clientX-bounds.left,0,width),y:clamp(event.clientY-bounds.top,0,height)}
+}
+function sourceAt({x,y}){
+ return sources.findIndex(source=>Math.abs(x-source*width)<Math.max(20,23*unit)&&Math.abs(y-height*.055)<Math.max(14,16*unit))
+}
+function erase({x,y},pegOnly=false){
+ const index=pieces.findIndex(piece=>{
+  const [a,b]=nearest(piece,x,y)
+  return (!pegOnly||!piece.rail)&&Math.hypot(x-a,y-b)<Math.max(12,14*unit)
+ })
+ if(index<0)return false
+ pieces.splice(index,1)
+ return true
+}
+canvas.onpointerdown=event=>{
+ canvas.setPointerCapture(event.pointerId)
+ start=pointer=position(event)
+ moving=sourceAt(start)
+ if(moving>=0)return
+ const x=start.x/width,y=start.y/height
+ if(tool===0&&!erase(start,true))add(x,y)
+ if(tool===2){drop(x,y);lastDrop=time}
+ if(tool===3)erase(start)
+}
+canvas.onpointermove=event=>{
+ pointer=position(event)
+ canvas.style.cursor=sourceAt(pointer)>=0?'grab':'crosshair'
+ if(!start)return
+ if(moving>=0){
+  sources[moving]=clamp(pointer.x/width,.04,.96)
+  return
+ }
+ if(tool===3)erase(pointer)
+ if(tool===2&&time-lastDrop>.06){
+  drop(pointer.x/width,pointer.y/height)
+  lastDrop=time
+ }
+}
+canvas.onpointerup=event=>{
+ const end=position(event)
+ if(start&&moving<0&&tool===1&&Math.hypot(end.x-start.x,end.y-start.y)>6){
+  add(start.x/width,start.y/height,end.x/width,end.y/height)
+ }
+ start=null
+}
+canvas.onpointercancel=()=>{start=null}
+get('#tempo').oninput=event=>get('output').value=event.target.value+' BPM'
+get('#clear').onclick=clearBoard
+get('#reset').onclick=reset
+resize()
+reset()
+window.addEventListener('resize',resize)
+let previousTime=performance.now()
+function frame(now){
+ const duration=clamp((now-previousTime)/1000,0,.05)
+ previousTime=now
+ const count=Math.ceil(duration*240)
+ if(!paused)for(let i=0;i<count;i++)step(duration/count)
+ draw()
+ requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>

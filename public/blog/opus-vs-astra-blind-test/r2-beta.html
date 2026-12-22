@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Strung Orrery: an orbital music box</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --ink: #090c11; --panel: #10151c; --line: #2b323b;
+    --ivory: #ece4d3; --muted: #a49f92; --brass: #ebb65f;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    overflow: hidden; background: var(--ink); color: var(--ivory);
+    font: 14px/1.3 Optima, Candara, "Gill Sans", "Noto Sans", "Segoe UI", sans-serif;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+  canvas:focus-visible { outline: 1px solid var(--brass); outline-offset: -3px; }
+  h1 { position: fixed; left: 20px; top: 15px; margin: 0; font-size: 17px; font-weight: 500; letter-spacing: .02em; pointer-events: none; }
+  #hint {
+    position: fixed; right: 20px; top: 17px; margin: 0; max-width: 24em; text-align: right;
+    color: var(--muted); pointer-events: none; transition: opacity .8s;
+  }
+  #hint.is-quiet { opacity: 0; }
+  #start {
+    position: fixed; left: 50%; bottom: calc(var(--bar-height, 58px) + 16px); transform: translateX(-50%);
+    min-height: 44px; padding: 0 24px; border: 0; border-radius: 22px;
+    background: var(--brass); color: #1a1206; font-size: 16px; font-weight: 600;
+    box-shadow: 0 0 0 6px var(--ink);
+  }
+  #start:hover { background: #f7ca7e; }
+  [hidden] { display: none !important; }
+  #bar {
+    position: fixed; inset: auto 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    gap: 6px 22px; padding: 8px 16px; background: var(--panel); border-top: 1px solid var(--line);
+  }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; white-space: nowrap; }
+  #bar button, select { min-height: 40px; padding: 0 12px; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
+  #bar button:hover, select:hover { border-color: #5c6470; }
+  select option { background: var(--panel); }
+  :focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+  #sound { display: flex; align-items: center; gap: 9px; }
+  #sound::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--muted); }
+  #sound[aria-pressed="true"]::before { background: var(--brass); border-color: var(--brass); box-shadow: 0 0 9px var(--brass); }
+  .field { display: flex; align-items: center; gap: 9px; }
+  .field > span, legend { color: var(--muted); }
+  fieldset { display: flex; align-items: center; margin: 0; padding: 0; border: 0; }
+  legend { float: left; margin-right: 6px; padding: 0; }
+  .voice { position: relative; display: grid; place-items: center; width: 32px; height: 40px; cursor: pointer; }
+  .voice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .voice i { width: 14px; height: 14px; border-radius: 50%; background: var(--tint); }
+  .voice input:checked + i { box-shadow: 0 0 0 3px var(--panel), 0 0 0 4.5px var(--tint); }
+  .voice input:focus-visible + i { outline: 2px solid var(--ivory); outline-offset: 6px; }
+  input[type=range] { width: 104px; height: 40px; margin: 0; accent-color: var(--brass); cursor: pointer; }
+  .pair { display: flex; gap: 8px; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  @media (max-width: 820px) { #bar { gap: 6px 14px; padding: 8px 10px; } .field > span, legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } input[type=range] { width: 88px; } }
+  @media (max-width: 560px) { h1 { left: 14px; top: 12px; } #hint { left: 14px; right: 14px; top: 38px; text-align: left; } }
+</style>
+</head>
+<body>
+<canvas id="space" tabindex="0" role="application" aria-label="Orbit space. Click to launch a circular orbit, drag to throw a planet, click a planet to give it a moon. Press N to launch one at random."></canvas>
+<h1>Strung Orrery</h1>
+<p id="hint"></p>
+<button id="start" type="button">Start the music</button>
+<div id="bar" role="toolbar" aria-label="Music box controls">
+  <button id="sound" type="button" aria-pressed="false">Sound</button>
+  <label class="field"><span>Scale</span><select id="scale"></select></label>
+  <fieldset id="voices"><legend>Voice</legend></fieldset>
+  <label class="field"><span>Tempo</span><input id="tempo" type="range" min="0.25" max="2.5" step="0.05" value="1"></label>
+  <div class="pair">
+    <button id="clear" type="button">Clear</button>
+    <button id="reset" type="button">Reset</button>
+  </div>
+</div>
+<p id="announcer" class="visually-hidden" role="status"></p>
+<script>
+'use strict';
+
+const TAU = Math.PI * 2;
+const STRING_COUNT = 8;
+const STRING_GAP = TAU / STRING_COUNT;
+const STRING_OFFSET = STRING_GAP / 2;
+const STEP_SECONDS = 1 / 240;
+const YEAR_SECONDS = 36;
+const PULSE_SECONDS = YEAR_SECONDS / 96;
+const OUTER_ORBIT = 0.95;
+const GRAVITY = TAU * TAU * OUTER_ORBIT ** 3 / YEAR_SECONDS ** 2;
+const STAR_RADIUS = 0.055;
+const RIM_RADIUS = 1.06;
+const ESCAPE_RADIUS = 3;
+const MAX_PLANETS = 20;
+const MAX_MOONS_PER_PLANET = 2;
+const MAX_VOICES = 36;
+const LAUNCH_GAIN = 0.7;
+const TAP_PIXELS = 7;
+const TRAIL_POINTS = 120;
+const ROOT_MIDI = 45;
+const LOW_RADIUS = 1.5;
+const HIGH_RADIUS = 0.1;
+const OCTAVE_SPAN = 3.6;
+const HARMONY_SHIFTS = [0, -2, 1, -1];
+const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+
+const SCALES = {
+  pentatonic: { label: 'Pentatonic', semitones: [0, 2, 4, 7, 9] },
+  lydian: { label: 'Lydian', semitones: [0, 2, 4, 6, 7, 9, 11] },
+  dorian: { label: 'Dorian', semitones: [0, 2, 3, 5, 7, 9, 10] },
+  hirajoshi: { label: 'Hirajoshi', semitones: [0, 2, 3, 7, 8] },
+  wholeTone: { label: 'Whole tone', semitones: [0, 2, 4, 6, 8, 10] },
+};
+const VOICES = {
+  bell: { label: 'Bell', rgb: [235, 182, 95] },
+  celesta: { label: 'Celesta', rgb: [196, 216, 238] },
+  harp: { label: 'Harp', rgb: [232, 124, 92] },
+  glass: { label: 'Glass', rgb: [121, 205, 172] },
+};
+const STARTER_SYSTEM = [
+  { periodPulses: 16, eccentricity: 0, firstPulse: 1, voice: 'celesta', moons: 0 },
+  { periodPulses: 24, eccentricity: 0.14, firstPulse: 2, voice: 'glass', moons: 0 },
+  { periodPulses: 32, eccentricity: 0, firstPulse: 2, voice: 'harp', moons: 0 },
+  { periodPulses: 48, eccentricity: 0, firstPulse: 5, voice: 'bell', moons: 1 },
+  { periodPulses: 64, eccentricity: 0.16, firstPulse: 3, voice: 'harp', moons: 0 },
+  { periodPulses: 96, eccentricity: 0, firstPulse: 8, voice: 'bell', moons: 2 },
+];
+
+const byId = (id) => document.getElementById(id);
+const canvas = byId('space');
+const paint = canvas.getContext('2d');
+const isMotionReduced = matchMedia('(prefers-reduced-motion: reduce)');
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const rgba = (rgb, alpha) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})`;
+const IVORY = [236, 228, 211];
+const STARLIGHT = [255, 206, 128];
+
+const state = {
+  planets: [], ripples: [], strings: Array.from({ length: STRING_COUNT }, () => null),
+  simSeconds: 0, stepDebt: 0, tempo: 1, scale: 'pentatonic', voice: 'bell',
+  aim: null, hover: null, glow: 0, hitEnergy: 0, launches: 0, isSoundWanted: false,
+};
+
+/* ---------- pitch ---------- */
+
+const harmonyShift = () => HARMONY_SHIFTS[Math.floor(state.simSeconds / YEAR_SECONDS) % HARMONY_SHIFTS.length];
+
+function midiForDegree(degree) {
+  const { semitones } = SCALES[state.scale];
+  const octave = Math.floor(degree / semitones.length);
+  return ROOT_MIDI + octave * 12 + semitones[degree - octave * semitones.length];
+}
+
+function midiForRadius(radius) {
+  const height = Math.log(LOW_RADIUS / radius) / Math.log(LOW_RADIUS / HIGH_RADIUS);
+  const degreeSpan = OCTAVE_SPAN * SCALES[state.scale].semitones.length;
+  return midiForDegree(Math.round(clamp(height, 0, 1) * degreeSpan) + harmonyShift());
+}
+
+const frequencyForMidi = (midi) => 440 * 2 ** ((midi - 69) / 12);
+const nameForMidi = (midi) => NOTE_NAMES[midi % 12] + (Math.floor(midi / 12) - 1);
+
+/* ---------- sound ---------- */
+
+const sound = { context: null, activeVoices: 0, clockOffset: null, pluckCache: new Map() };
+
+function makeReverbImpulse(context) {
+  const seconds = 3.6;
+  const length = Math.floor(seconds * context.sampleRate);
+  const impulse = context.createBuffer(2, length, context.sampleRate);
+  for (let channel = 0; channel < 2; channel++) {
+    const samples = impulse.getChannelData(channel);
+    let smoothed = 0;
+    for (let i = 0; i < length; i++) {
+      const progress = i / length;
+      const brightness = 0.5 * (1 - progress) ** 2 + 0.04;
+      smoothed += (Math.random() * 2 - 1 - smoothed) * brightness;
+      samples[i] = smoothed * Math.min(1, i / 500) * Math.exp(-5.5 * progress) * (1 - progress);
+    }
+  }
+  return impulse;
+}
+
+function gainNode(value, destination) {
+  const node = sound.context.createGain();
+  node.gain.value = value;
+  node.connect(destination);
+  return node;
+}
+
+function buildEcho(input, output) {
+  const { context } = sound;
+  const left = context.createDelay(2);
+  const right = context.createDelay(2);
+  const tone = context.createBiquadFilter();
+  tone.type = 'lowpass';
+  tone.frequency.value = 2300;
+  const merger = context.createChannelMerger(2);
+  input.connect(tone).connect(left);
+  left.connect(right);
+  right.connect(gainNode(0.36, tone));
+  left.connect(merger, 0, 0);
+  right.connect(merger, 0, 1);
+  merger.connect(output);
+  sound.echoDelays = [left, right];
+}
+
+function buildDrone(output) {
+  const { context } = sound;
+  const filter = context.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = 420;
+  filter.connect(output);
+  const breath = context.createOscillator();
+  breath.frequency.value = 0.07;
+  const breathDepth = context.createGain();
+  breathDepth.gain.value = 150;
+  breath.connect(breathDepth).connect(filter.frequency);
+  breath.start();
+  sound.drone = [['root', -4], ['root', 5], ['fifth', 3], ['octave', -2]].map(([part, detune]) => {
+    const oscillator = context.createOscillator();
+    oscillator.type = part === 'root' ? 'triangle' : 'sine';
+    oscillator.detune.value = detune;
+    oscillator.connect(gainNode(part === 'root' ? 0.034 : 0.022, filter));
+    oscillator.start();
+    return { part, oscillator };
+  });
+}
+
+function buildSound() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  const context = new AudioContextClass({ latencyHint: 'interactive' });
+  sound.context = context;
+  sound.analyser = context.createAnalyser();
+  sound.analyser.fftSize = 2048;
+  sound.analyser.smoothingTimeConstant = 0.75;
+  sound.wave = new Float32Array(1024);
+  sound.spectrum = new Uint8Array(sound.analyser.frequencyBinCount);
+  sound.analyser.connect(context.destination);
+  sound.master = gainNode(0, sound.analyser);
+  const limiter = context.createDynamicsCompressor();
+  limiter.threshold.value = -14;
+  limiter.knee.value = 12;
+  limiter.ratio.value = 6;
+  limiter.attack.value = 0.004;
+  limiter.release.value = 0.22;
+  limiter.connect(sound.master);
+  const reverb = context.createConvolver();
+  reverb.buffer = makeReverbImpulse(context);
+  reverb.connect(gainNode(0.75, limiter));
+  sound.bus = gainNode(0.8, limiter);
+  sound.bus.connect(gainNode(0.6, reverb));
+  const echoOutput = gainNode(0.5, limiter);
+  echoOutput.connect(gainNode(0.4, reverb));
+  const echoSend = context.createGain();
+  echoSend.gain.value = 0.42;
+  sound.bus.connect(echoSend);
+  buildEcho(echoSend, echoOutput);
+  buildDrone(limiter);
+  tuneDrone(0.01);
+  syncEcho();
+}
+
+function tuneDrone(glideSeconds) {
+  if (!sound.context) return;
+  const { semitones } = SCALES[state.scale];
+  const root = midiForDegree(harmonyShift());
+  const pitchClasses = semitones.map((semitone) => (ROOT_MIDI + semitone) % 12);
+  const hasFifth = pitchClasses.includes((root + 7) % 12);
+  const intervals = { root: 0, fifth: hasFifth ? 7 : 12, octave: 12 };
+  for (const { part, oscillator } of sound.drone) {
+    oscillator.frequency.setTargetAtTime(frequencyForMidi(root + intervals[part]), sound.context.currentTime, glideSeconds);
+  }
+}
+
+function syncEcho() {
+  if (!sound.context) return;
+  const seconds = clamp(PULSE_SECONDS / state.tempo, 0.16, 0.9);
+  for (const delay of sound.echoDelays) delay.delayTime.setTargetAtTime(seconds, sound.context.currentTime, 0.15);
+}
+
+async function setSound(isWanted) {
+  state.isSoundWanted = isWanted;
+  byId('sound').setAttribute('aria-pressed', String(isWanted));
+  byId('start').hidden = true;
+  if (!sound.context && !isWanted) return;
+  if (!sound.context) buildSound();
+  const { context, master } = sound;
+  if (isWanted) await context.resume();
+  if (state.isSoundWanted !== isWanted) return;
+  master.gain.cancelScheduledValues(context.currentTime);
+  master.gain.setTargetAtTime(isWanted ? 0.9 : 0, context.currentTime, isWanted ? 0.25 : 0.06);
+  if (isWanted) return;
+  setTimeout(() => {
+    if (!state.isSoundWanted) context.suspend().catch(reportSoundFailure);
+  }, 450);
+}
+
+function reportSoundFailure(error) {
+  console.error(error);
+  state.isSoundWanted = false;
+  byId('sound').setAttribute('aria-pressed', 'false');
+  showHint('Sound could not start in this browser. Press Sound to try again.');
+}
+
+const requestSound = (isWanted) => { setSound(isWanted).catch(reportSoundFailure); };
+
+function pluckBuffer(frequency) {
+  const { context, pluckCache } = sound;
+  const key = Math.round(frequency * 10);
+  if (pluckCache.has(key)) return pluckCache.get(key);
+  const { sampleRate } = context;
+  const length = Math.floor(sampleRate * 2.6);
+  const buffer = context.createBuffer(1, length, sampleRate);
+  const samples = buffer.getChannelData(0);
+  const period = Math.max(2, Math.round(sampleRate / frequency - 0.5));
+  const damping = 0.998 ** (180 / frequency);
+  let excitation = 0;
+  for (let i = 0; i < period; i++) {
+    excitation += (Math.random() * 2 - 1 - excitation) * 0.42;
+    samples[i] = excitation;
+  }
+  for (let i = period + 1; i < length; i++) {
+    samples[i] = damping * 0.5 * (samples[i - period] + samples[i - period - 1]);
+  }
+  const releaseStart = Math.floor(length * 0.7);
+  for (let i = releaseStart; i < length; i++) samples[i] *= (length - i) / (length - releaseStart);
+  const tuned = { buffer, playbackRate: frequency / (sampleRate / (period + 0.5)) };
+  pluckCache.set(key, tuned);
+  return tuned;
+}
+
+const PARTIALS = {
+  bell: [[1, 0.5, 2.8, 0.003], [2.002, 0.2, 1.9, 0.003], [2.99, 0.1, 1.1, 0.002], [4.21, 0.05, 0.5, 0.002], [0.5, 0.14, 2.4, 0.01]],
+  celesta: [[1, 0.52, 1.7, 0.002], [2, 0.09, 0.9, 0.002], [4, 0.15, 0.42, 0.001], [8.02, 0.03, 0.12, 0.001]],
+  glass: [[0.9985, 0.27, 3, 0.05], [1.0015, 0.27, 3.2, 0.06], [2.004, 0.09, 2, 0.03], [3.01, 0.03, 1.2, 0.02]],
+  harp: [[1, 0.16, 1.2, 0.003]],
+};
+
+function playPartials(voice, frequency, startTime, destination) {
+  const { context } = sound;
+  let longest = null;
+  for (const [ratio, level, decaySeconds, attackSeconds] of PARTIALS[voice]) {
+    if (frequency * ratio > 12000) continue;
+    const oscillator = context.createOscillator();
+    const envelope = context.createGain();
+    const registerDecay = decaySeconds * clamp((330 / frequency) ** 0.3, 0.55, 1.4);
+    const endTime = startTime + registerDecay * 1.6;
+    oscillator.frequency.value = frequency * ratio;
+    envelope.gain.setValueAtTime(0, startTime);
+    envelope.gain.linearRampToValueAtTime(level, startTime + attackSeconds);
+    envelope.gain.setTargetAtTime(0, startTime + attackSeconds, registerDecay / 4.6);
+    oscillator.connect(envelope).connect(destination);
+    oscillator.start(startTime);
+    oscillator.stop(endTime);
+    if (!longest || endTime > longest.endTime) longest = { oscillator, endTime };
+  }
+  return longest.oscillator;
+}
+
+function playNote({ voice, midi, pan, level, startTime }) {
+  if (!state.isSoundWanted || !sound.context || sound.context.state !== 'running') return;
+  if (sound.activeVoices >= MAX_VOICES) return;
+  const { context } = sound;
+  const frequency = frequencyForMidi(midi);
+  const panner = context.createStereoPanner();
+  panner.pan.value = clamp(pan, -0.9, 0.9);
+  panner.connect(sound.bus);
+  const output = gainNode(level * clamp((420 / frequency) ** 0.35, 0.6, 1.35), panner);
+  const sources = [playPartials(voice, frequency, startTime, output)];
+  if (voice === 'harp') {
+    const pluck = context.createBufferSource();
+    const tuned = pluckBuffer(frequency);
+    pluck.buffer = tuned.buffer;
+    pluck.playbackRate.value = tuned.playbackRate;
+    pluck.connect(gainNode(1.5, output));
+    pluck.start(startTime);
+    sources.push(pluck);
+  }
+  sound.activeVoices++;
+  let remaining = sources.length;
+  for (const source of sources) {
+    source.addEventListener('ended', () => {
+      remaining--;
+      if (remaining > 0) return;
+      sound.activeVoices--;
+      panner.disconnect();
+    });
+  }
+}
+
+function audioTimeAt(pageSeconds) {
+  const { context } = sound;
+  if (!context) return 0;
+  const measured = context.currentTime - performance.now() / 1000;
+  const isStale = sound.clockOffset === null || Math.abs(measured - sound.clockOffset) > 0.08;
+  sound.clockOffset = isStale ? measured : sound.clockOffset + (measured - sound.clockOffset) * 0.02;
+  return Math.max(context.currentTime, pageSeconds + sound.clockOffset + 0.06);
+}
+
+/* ---------- orbits ---------- */
+
+const sectorAt = (x, y) => Math.floor(((Math.atan2(y, x) - STRING_OFFSET + TAU * 2) % TAU) / STRING_GAP);
+
+function advance(body) {
+  const pull = (x, y) => -GRAVITY / Math.hypot(x, y) ** 3;
+  const before = pull(body.x, body.y) * STEP_SECONDS / 2;
+  body.vx += body.x * before;
+  body.vy += body.y * before;
+  body.x += body.vx * STEP_SECONDS;
+  body.y += body.vy * STEP_SECONDS;
+  const after = pull(body.x, body.y) * STEP_SECONDS / 2;
+  body.vx += body.x * after;
+  body.vy += body.y * after;
+}
+
+function crossedString(previousSector, sector) {
+  if (previousSector === sector) return -1;
+  const isForward = (sector - previousSector + STRING_COUNT) % STRING_COUNT <= STRING_COUNT / 2;
+  return isForward ? sector : previousSector;
+}
+
+function orbitalPeriod({ x, y, vx, vy }) {
+  const energy = (vx * vx + vy * vy) / 2 - GRAVITY / Math.hypot(x, y);
+  if (energy >= 0) return Infinity;
+  const semiMajor = -GRAVITY / (2 * energy);
+  return TAU * Math.sqrt(semiMajor ** 3 / GRAVITY);
+}
+
+function makePlanet(launch, voice) {
+  const planet = {
+    ...launch, voice, moons: [], trail: [], sector: sectorAt(launch.x, launch.y),
+    size: 4.2 + clamp(Math.hypot(launch.x, launch.y), 0, 1.2) * 4.6,
+    presence: 0, isLeaving: false, flash: 0, lastNoteAt: -1, stepsUntilTrail: 0,
+  };
+  const period = Math.min(orbitalPeriod(launch), YEAR_SECONDS * 1.4);
+  planet.trailSteps = Math.max(1, Math.round(period * 0.62 / TRAIL_POINTS / STEP_SECONDS));
+  return planet;
+}
+
+function addMoon(planet) {
+  const index = planet.moons.length;
+  if (index >= MAX_MOONS_PER_PLANET) return false;
+  const moon = { distance: 0.052 + index * 0.028, phase: index * 2.4, period: PULSE_SECONDS * (8 + index * 4), flash: 0, lastNoteAt: -1 };
+  placeMoon(planet, moon);
+  moon.sector = sectorAt(moon.x, moon.y);
+  planet.moons.push(moon);
+  return true;
+}
+
+function placeMoon(planet, moon) {
+  moon.x = planet.x + Math.cos(moon.phase) * moon.distance;
+  moon.y = planet.y + Math.sin(moon.phase) * moon.distance;
+}
+
+function launchPlanet(launch, voice) {
+  const remaining = state.planets.filter((planet) => !planet.isLeaving);
+  if (remaining.length >= MAX_PLANETS) remaining[0].isLeaving = true;
+  const planet = makePlanet(launch, voice);
+  state.planets.push(planet);
+  return planet;
+}
+
+function circularLaunch(x, y) {
+  const radius = Math.hypot(x, y);
+  const speed = Math.sqrt(GRAVITY / radius);
+  return { x, y, vx: -y / radius * speed, vy: x / radius * speed };
+}
+
+function clearSystem() {
+  for (const planet of state.planets) planet.isLeaving = true;
+}
+
+function seedSystem() {
+  clearSystem();
+  state.simSeconds = 0;
+  tuneDrone(0.4);
+  for (const { periodPulses, eccentricity, firstPulse, voice, moons } of STARTER_SYSTEM) {
+    const period = periodPulses * PULSE_SECONDS;
+    const semiMajor = Math.cbrt(GRAVITY * (period / TAU) ** 2);
+    const radius = semiMajor * (1 - eccentricity);
+    const angle = STRING_OFFSET - firstPulse / periodPulses * TAU + STRING_GAP * (periodPulses / 8);
+    const launch = circularLaunch(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    launch.vx *= Math.sqrt(1 + eccentricity);
+    launch.vy *= Math.sqrt(1 + eccentricity);
+    const planet = launchPlanet(launch, voice);
+    for (let i = 0; i < moons; i++) addMoon(planet);
+  }
+}
+
+function strike(body, stringIndex, details) {
+  const radius = Math.hypot(body.x, body.y);
+  if (details.pageSeconds - body.lastNoteAt < 0.07) return;
+  body.lastNoteAt = details.pageSeconds;
+  body.flash = 1;
+  const { rgb } = VOICES[details.voice];
+  const midi = midiForRadius(radius) + (details.isMoon ? 12 : 0);
+  const angle = STRING_OFFSET + stringIndex * STRING_GAP;
+  const strength = details.isMoon ? 0.35 : 1;
+  state.strings[stringIndex] = { radius, rgb, strength, age: 0 };
+  state.ripples.push({ x: Math.cos(angle) * radius, y: Math.sin(angle) * radius, rgb, strength, age: 0 });
+  state.hitEnergy = Math.min(1, state.hitEnergy + 0.3 * strength);
+  const crowd = Math.sqrt(Math.max(1, state.planets.length / 6));
+  playNote({
+    voice: details.voice, midi, level: (details.isMoon ? 0.13 : 0.4) / crowd,
+    pan: body.x * view.scaleX / (view.width / 2), startTime: audioTimeAt(details.pageSeconds),
+  });
+}
+
+function swallow(planet, pageSeconds) {
+  planet.isLeaving = true;
+  planet.presence = Math.min(planet.presence, 0.3);
+  state.hitEnergy = 1;
+  state.ripples.push({ x: 0, y: 0, rgb: STARLIGHT, strength: 3, age: 0 });
+  playNote({ voice: 'bell', midi: midiForDegree(harmonyShift()), pan: 0, level: 0.5, startTime: audioTimeAt(pageSeconds) });
+}
+
+function stepPlanet(planet, pageSeconds) {
+  if (planet.isLeaving) return;
+  advance(planet);
+  const radius = Math.hypot(planet.x, planet.y);
+  if (radius < STAR_RADIUS) return swallow(planet, pageSeconds);
+  if (radius > ESCAPE_RADIUS) planet.isLeaving = true;
+  const sector = sectorAt(planet.x, planet.y);
+  const stringIndex = crossedString(planet.sector, sector);
+  planet.sector = sector;
+  if (stringIndex >= 0) strike(planet, stringIndex, { voice: planet.voice, isMoon: false, pageSeconds });
+  for (const moon of planet.moons) {
+    moon.phase += TAU * STEP_SECONDS / moon.period;
+    placeMoon(planet, moon);
+    const moonSector = sectorAt(moon.x, moon.y);
+    const moonString = crossedString(moon.sector, moonSector);
+    moon.sector = moonSector;
+    if (moonString >= 0) strike(moon, moonString, { voice: 'celesta', isMoon: true, pageSeconds });
+  }
+  planet.stepsUntilTrail--;
+  if (planet.stepsUntilTrail > 0) return;
+  planet.stepsUntilTrail = planet.trailSteps;
+  planet.trail.push(planet.x, planet.y);
+  if (planet.trail.length > TRAIL_POINTS * 2) planet.trail.splice(0, 2);
+}
+
+function simulate(elapsedSeconds, frameSeconds) {
+  state.stepDebt += elapsedSeconds * state.tempo / STEP_SECONDS;
+  const steps = Math.floor(state.stepDebt);
+  state.stepDebt -= steps;
+  const shiftBefore = harmonyShift();
+  for (let i = 0; i < steps; i++) {
+    const pageSeconds = frameSeconds - elapsedSeconds + i * STEP_SECONDS / state.tempo;
+    state.simSeconds += STEP_SECONDS;
+    for (const planet of state.planets) stepPlanet(planet, pageSeconds);
+  }
+  if (harmonyShift() !== shiftBefore) tuneDrone(1.2);
+}
+
+/* Uses the simulation's own integrator so the preview is the path the planet will fly. */
+function predictOrbit(launch) {
+  const ghost = { ...launch };
+  const points = [ghost.x, ghost.y];
+  const crossings = [];
+  let sector = sectorAt(ghost.x, ghost.y);
+  let sweep = 0;
+  let angle = Math.atan2(ghost.y, ghost.x);
+  const maxSteps = YEAR_SECONDS * 2 / STEP_SECONDS;
+  for (let i = 1; i <= maxSteps; i++) {
+    advance(ghost);
+    const radius = Math.hypot(ghost.x, ghost.y);
+    if (i % 12 === 0) points.push(ghost.x, ghost.y);
+    if (radius < STAR_RADIUS) return { points, crossings, fate: 'falls into the star' };
+    if (radius > ESCAPE_RADIUS) return { points, crossings, fate: 'escapes' };
+    const nextSector = sectorAt(ghost.x, ghost.y);
+    if (nextSector !== sector) crossings.push({ x: ghost.x, y: ghost.y, radius });
+    sector = nextSector;
+    const nextAngle = Math.atan2(ghost.y, ghost.x);
+    sweep += Math.atan2(Math.sin(nextAngle - angle), Math.cos(nextAngle - angle));
+    angle = nextAngle;
+    if (Math.abs(sweep) >= TAU) return { points, crossings, fate: `${(i * STEP_SECONDS / state.tempo).toFixed(1)} s orbit` };
+  }
+  return { points, crossings, fate: 'long orbit' };
+}
+
+/* ---------- view ---------- */
+
+const view = { width: 0, height: 0, centerX: 0, centerY: 0, scaleX: 1, scaleY: 1, density: 1 };
+const backdrop = document.createElement('canvas');
+const toScreen = (x, y) => [view.centerX + x * view.scaleX, view.centerY + y * view.scaleY];
+const toSpace = (screenX, screenY) => ({ x: (screenX - view.centerX) / view.scaleX, y: (screenY - view.centerY) / view.scaleY });
+
+function makeGlow(rgb) {
+  const sprite = document.createElement('canvas');
+  sprite.width = sprite.height = 128;
+  const brush = sprite.getContext('2d');
+  const gradient = brush.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gradient.addColorStop(0, rgba(rgb, 0.9));
+  gradient.addColorStop(0.18, rgba(rgb, 0.42));
+  gradient.addColorStop(0.45, rgba(rgb, 0.11));
+  gradient.addColorStop(1, rgba(rgb, 0));
+  brush.fillStyle = gradient;
+  brush.fillRect(0, 0, 128, 128);
+  return sprite;
+}
+const glows = Object.fromEntries(Object.entries(VOICES).map(([key, { rgb }]) => [key, makeGlow(rgb)]));
+const starGlow = makeGlow(STARLIGHT);
+
+function drawGlow(sprite, x, y, radius, alpha) {
+  paint.globalAlpha = clamp(alpha, 0, 1);
+  paint.drawImage(sprite, x - radius, y - radius, radius * 2, radius * 2);
+  paint.globalAlpha = 1;
+}
+
+function ringPath(brush, radius) {
+  brush.beginPath();
+  brush.ellipse(view.centerX, view.centerY, radius * view.scaleX, radius * view.scaleY, 0, 0, TAU);
+}
+
+function drawBackdrop() {
+  backdrop.width = canvas.width;
+  backdrop.height = canvas.height;
+  const brush = backdrop.getContext('2d');
+  brush.scale(view.density, view.density);
+  const wash = brush.createRadialGradient(view.centerX, view.centerY, 0, view.centerX, view.centerY, Math.max(view.width, view.height) * 0.7);
+  wash.addColorStop(0, '#1b1a1b');
+  wash.addColorStop(0.35, '#10141a');
+  wash.addColorStop(1, '#07090d');
+  brush.fillStyle = wash;
+  brush.fillRect(0, 0, view.width, view.height);
+  let seed = 7;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  const starCount = Math.round(view.width * view.height / 3200);
+  for (let i = 0; i < starCount; i++) {
+    brush.fillStyle = rgba(random() > 0.7 ? STARLIGHT : IVORY, 0.08 + random() ** 4 * 0.6);
+    const size = 0.5 + random() ** 5 * 1.3;
+    brush.beginPath();
+    brush.arc(random() * view.width, random() * view.height, size, 0, TAU);
+    brush.fill();
+  }
+  brush.lineWidth = 1;
+  brush.strokeStyle = rgba(IVORY, 0.2);
+  ringPath(brush, RIM_RADIUS);
+  brush.stroke();
+  brush.strokeStyle = rgba(IVORY, 0.09);
+  ringPath(brush, RIM_RADIUS + 0.045);
+  brush.stroke();
+  for (let i = 0; i < 144; i++) {
+    const angle = i / 144 * TAU;
+    const reach = i % 18 === 9 ? 0.045 : 0.018;
+    brush.strokeStyle = rgba(IVORY, i % 18 === 9 ? 0.5 : 0.2);
+    brush.beginPath();
+    brush.moveTo(...toScreen(Math.cos(angle) * RIM_RADIUS, Math.sin(angle) * RIM_RADIUS));
+    brush.lineTo(...toScreen(Math.cos(angle) * (RIM_RADIUS + reach), Math.sin(angle) * (RIM_RADIUS + reach)));
+    brush.stroke();
+  }
+}
+
+function resize() {
+  const barHeight = byId('bar').offsetHeight;
+  document.documentElement.style.setProperty('--bar-height', `${barHeight}px`);
+  view.width = innerWidth;
+  view.height = innerHeight;
+  view.density = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(view.width * view.density);
+  canvas.height = Math.round(view.height * view.density);
+  const usableHeight = Math.max(120, view.height - barHeight);
+  const tilt = clamp(usableHeight / view.width, 0.62, 1);
+  const reach = RIM_RADIUS + 0.08;
+  view.scaleX = Math.min(view.width / 2 / reach, usableHeight / 2 / reach / tilt);
+  view.scaleY = view.scaleX * tilt;
+  view.centerX = view.width / 2;
+  view.centerY = usableHeight / 2;
+  view.bodyScale = clamp(view.scaleX / 340, 0.72, 1.7);
+  drawBackdrop();
+}
+
+function drawString(index) {
+  const angle = STRING_OFFSET + index * STRING_GAP;
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  const pluck = state.strings[index];
+  const inner = STAR_RADIUS * 1.9;
+  const decay = pluck ? Math.exp(-pluck.age * 2.6) * pluck.strength : 0;
+  const swing = isMotionReduced.matches ? 0 : 0.02 * decay * Math.cos(pluck ? pluck.age * 58 : 0);
+  paint.beginPath();
+  for (let i = 0; i <= 48; i++) {
+    const radius = inner + (RIM_RADIUS - inner) * i / 48;
+    let offset = 0;
+    if (pluck) {
+      const peak = clamp(pluck.radius, inner + 0.02, RIM_RADIUS - 0.02);
+      const slope = radius < peak ? (radius - inner) / (peak - inner) : (RIM_RADIUS - radius) / (RIM_RADIUS - peak);
+      offset = swing * Math.sin(slope * Math.PI / 2);
+    }
+    paint.lineTo(...toScreen(cosine * radius - sine * offset, sine * radius + cosine * offset));
+  }
+  paint.lineWidth = 1;
+  paint.strokeStyle = rgba(IVORY, 0.17);
+  paint.stroke();
+  if (decay < 0.01) return;
+  paint.lineWidth = 1 + decay;
+  paint.strokeStyle = rgba(pluck.rgb, decay * 0.8);
+  paint.stroke();
+}
+
+function drawTrail(planet) {
+  const { trail } = planet;
+  const pointCount = trail.length / 2;
+  const { rgb } = VOICES[planet.voice];
+  const chunk = 4;
+  paint.lineCap = 'butt';
+  for (let start = 0; start < pointCount; start += chunk) {
+    const freshness = (start + chunk + TRAIL_POINTS - pointCount) / TRAIL_POINTS;
+    paint.beginPath();
+    paint.moveTo(...toScreen(trail[start * 2], trail[start * 2 + 1]));
+    for (let i = start + 1; i <= Math.min(start + chunk, pointCount - 1); i++) {
+      paint.lineTo(...toScreen(trail[i * 2], trail[i * 2 + 1]));
+    }
+    if (start + chunk >= pointCount) paint.lineTo(...toScreen(planet.x, planet.y));
+    paint.lineWidth = (0.5 + freshness ** 2 * 2.4) * view.bodyScale;
+    paint.strokeStyle = rgba(rgb, clamp(freshness, 0, 1) ** 2 * 0.62 * planet.presence);
+    paint.stroke();
+  }
+}
+
+function drawSphere(x, y, radius, rgb, alpha) {
+  const towardX = view.centerX - x;
+  const towardY = view.centerY - y;
+  const distance = Math.hypot(towardX, towardY) || 1;
+  const lightX = x + towardX / distance * radius * 0.55;
+  const lightY = y + towardY / distance * radius * 0.55;
+  const shade = paint.createRadialGradient(lightX, lightY, 0, lightX, lightY, radius * 1.7);
+  shade.addColorStop(0, rgba(rgb.map((channel) => Math.round(channel + (255 - channel) * 0.65)), 1));
+  shade.addColorStop(0.4, rgba(rgb, 1));
+  shade.addColorStop(1, rgba(rgb.map((channel) => Math.round(channel * 0.2)), 1));
+  paint.globalAlpha = alpha;
+  paint.fillStyle = shade;
+  paint.beginPath();
+  paint.arc(x, y, radius, 0, TAU);
+  paint.fill();
+  paint.globalAlpha = 1;
+}
+
+function drawPlanet(planet) {
+  const { rgb } = VOICES[planet.voice];
+  const [x, y] = toScreen(planet.x, planet.y);
+  const radius = planet.size * view.bodyScale * (1 + planet.y * 0.12) * (0.4 + planet.presence * 0.6);
+  paint.globalCompositeOperation = 'lighter';
+  drawGlow(glows[planet.voice], x, y, radius * (3.4 + planet.flash * 3.6), planet.presence * (0.32 + planet.flash * 0.6));
+  paint.globalCompositeOperation = 'source-over';
+  const paintMoon = (moon) => {
+    const [moonX, moonY] = toScreen(moon.x, moon.y);
+    drawSphere(moonX, moonY, (1.9 + moon.flash * 0.8) * view.bodyScale, VOICES.celesta.rgb, planet.presence);
+  };
+  planet.moons.filter((moon) => moon.y < planet.y).forEach(paintMoon);
+  drawSphere(x, y, radius, rgb, planet.presence);
+  planet.moons.filter((moon) => moon.y >= planet.y).forEach(paintMoon);
+}
+
+function drawCorona(radius) {
+  const barCount = 72;
+  const isListening = state.isSoundWanted && sound.context;
+  if (isListening) sound.analyser.getByteFrequencyData(sound.spectrum);
+  paint.beginPath();
+  for (let i = 0; i <= barCount * 2; i++) {
+    const mirrored = i <= barCount ? i : barCount * 2 - i;
+    const bin = Math.floor(4 + (mirrored / barCount) ** 1.6 * 90);
+    const loudness = isListening ? sound.spectrum[bin] / 255 : state.hitEnergy * 0.15;
+    const reach = radius * (1.42 + loudness ** 1.8 * 1.5);
+    const angle = i / (barCount * 2) * TAU - Math.PI / 2;
+    paint.lineTo(view.centerX + Math.cos(angle) * reach, view.centerY + Math.sin(angle) * reach);
+  }
+  paint.closePath();
+  paint.lineWidth = 1.2;
+  paint.fillStyle = rgba(STARLIGHT, 0.07 + state.glow * 0.1);
+  paint.fill();
+  paint.strokeStyle = rgba(STARLIGHT, 0.35 + state.glow * 0.45);
+  paint.stroke();
+}
+
+function drawStar() {
+  const radius = STAR_RADIUS * view.scaleX * 0.92;
+  const { centerX, centerY } = view;
+  const { glow } = state;
+  paint.globalCompositeOperation = 'lighter';
+  drawGlow(starGlow, centerX, centerY, radius * (7 + glow * 7), 0.4 + glow * 0.4);
+  drawGlow(starGlow, centerX, centerY, radius * (3 + glow * 1.4), 0.85);
+  drawCorona(radius);
+  paint.globalCompositeOperation = 'source-over';
+  const surface = paint.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius * (1 + glow * 0.12));
+  surface.addColorStop(0, '#fffdf4');
+  surface.addColorStop(0.6, '#ffe9b8');
+  surface.addColorStop(1, '#f6b04e');
+  paint.fillStyle = surface;
+  paint.beginPath();
+  paint.arc(centerX, centerY, radius * (1 + glow * 0.12), 0, TAU);
+  paint.fill();
+}
+
+function drawRipples() {
+  paint.globalCompositeOperation = 'lighter';
+  for (const ripple of state.ripples) {
+    const progress = ripple.age / 1.5;
+    const spread = (0.012 + 0.1 * (1 - (1 - progress) ** 3)) * (0.5 + ripple.strength * 0.5);
+    const [x, y] = toScreen(ripple.x, ripple.y);
+    for (const [scale, alpha] of [[1, 0.75], [0.55, 0.4]]) {
+      paint.beginPath();
+      paint.ellipse(x, y, spread * scale * view.scaleX, spread * scale * view.scaleY, 0, 0, TAU);
+      paint.lineWidth = 1.6 * (1 - progress) + 0.3;
+      paint.strokeStyle = rgba(ripple.rgb, (1 - progress) ** 2 * alpha * Math.min(1, ripple.strength + 0.2));
+      paint.stroke();
+    }
+  }
+  paint.globalCompositeOperation = 'source-over';
+}
+
+function drawLabel(text, x, y) {
+  paint.font = `14px ${getComputedStyle(document.body).fontFamily}`;
+  const width = paint.measureText(text).width;
+  const isRoomRight = x + 18 + width + 10 < view.width;
+  const left = isRoomRight ? x + 18 : x - 18 - width;
+  const baseline = clamp(y - 14, 24, view.centerY * 2 - 12);
+  paint.fillStyle = 'rgba(9,12,17,.82)';
+  paint.fillRect(left - 7, baseline - 16, width + 14, 23);
+  paint.fillStyle = rgba(IVORY, 1);
+  paint.fillText(text, left, baseline);
+}
+
+function drawGuide(launch, isFirm) {
+  const { rgb } = VOICES[state.voice];
+  const orbit = predictOrbit(launch);
+  paint.beginPath();
+  for (let i = 0; i < orbit.points.length; i += 2) paint.lineTo(...toScreen(orbit.points[i], orbit.points[i + 1]));
+  paint.setLineDash(isFirm ? [2, 6] : [1, 9]);
+  paint.lineCap = 'round';
+  paint.lineWidth = isFirm ? 1.8 : 1.2;
+  paint.strokeStyle = rgba(rgb, isFirm ? 0.9 : 0.4);
+  paint.stroke();
+  paint.setLineDash([]);
+  if (!isFirm) return orbit;
+  for (const crossing of orbit.crossings) {
+    const [x, y] = toScreen(crossing.x, crossing.y);
+    paint.beginPath();
+    paint.arc(x, y, 3.4, 0, TAU);
+    paint.fillStyle = rgba(rgb, 0.95);
+    paint.fill();
+  }
+  return orbit;
+}
+
+function drawAim() {
+  const { aim } = state;
+  const launch = launchFromAim(aim);
+  const orbit = drawGuide(launch, true);
+  const [x, y] = toScreen(launch.x, launch.y);
+  const { rgb } = VOICES[state.voice];
+  if (aim.isDragged) {
+    const angle = Math.atan2(aim.currentY - y, aim.currentX - x);
+    paint.beginPath();
+    paint.moveTo(x, y);
+    paint.lineTo(aim.currentX, aim.currentY);
+    for (const side of [-1, 1]) {
+      paint.moveTo(aim.currentX, aim.currentY);
+      paint.lineTo(aim.currentX - Math.cos(angle + side * 0.45) * 11, aim.currentY - Math.sin(angle + side * 0.45) * 11);
+    }
+    paint.lineWidth = 1.6;
+    paint.strokeStyle = rgba(IVORY, 0.9);
+    paint.stroke();
+  }
+  drawSphere(x, y, 6.5 * view.bodyScale, rgb, 1);
+  const names = [...new Set(orbit.crossings.map(({ radius }) => nameForMidi(midiForRadius(radius))))].slice(0, 5);
+  drawLabel([orbit.fate, names.join(' ')].filter(Boolean).join('  ·  '), aim.currentX, aim.currentY);
+}
+
+function drawHover() {
+  const { screenX, screenY } = state.hover;
+  const planet = planetAt(screenX, screenY);
+  if (planet) {
+    const [x, y] = toScreen(planet.x, planet.y);
+    paint.beginPath();
+    paint.arc(x, y, (planet.size + 7) * view.bodyScale, 0, TAU);
+    paint.lineWidth = 1.2;
+    paint.strokeStyle = rgba(IVORY, 0.8);
+    paint.stroke();
+    drawLabel(planet.moons.length < MAX_MOONS_PER_PLANET ? 'Add a moon' : 'No room for more moons', x, y);
+    return;
+  }
+  const { x, y } = toSpace(screenX, screenY);
+  const radius = Math.hypot(x, y);
+  if (radius < STAR_RADIUS * 1.6 || radius > LOW_RADIUS) return;
+  drawGuide(circularLaunch(x, y), false);
+  drawLabel(nameForMidi(midiForRadius(radius)), screenX, screenY);
+}
+
+function measureGlow(elapsedSeconds) {
+  let target = state.hitEnergy * 0.4;
+  if (state.isSoundWanted && sound.context) {
+    sound.analyser.getFloatTimeDomainData(sound.wave);
+    const power = sound.wave.reduce((sum, sample) => sum + sample * sample, 0) / sound.wave.length;
+    target = clamp(Math.sqrt(power) * 6.5, 0, 1);
+  }
+  if (isMotionReduced.matches) target = 0.3;
+  const rate = target > state.glow ? 16 : 4;
+  state.glow += (target - state.glow) * (1 - Math.exp(-elapsedSeconds * rate));
+}
+
+function settle(elapsedSeconds) {
+  state.hitEnergy *= Math.exp(-elapsedSeconds * 3);
+  for (const pluck of state.strings) if (pluck) pluck.age += elapsedSeconds;
+  for (const ripple of state.ripples) ripple.age += elapsedSeconds;
+  state.ripples = state.ripples.filter((ripple) => ripple.age < 1.5);
+  for (const planet of state.planets) {
+    planet.presence = clamp(planet.presence + elapsedSeconds * (planet.isLeaving ? -1.8 : 1.8), 0, 1);
+    planet.flash *= Math.exp(-elapsedSeconds * 4.5);
+    for (const moon of planet.moons) moon.flash *= Math.exp(-elapsedSeconds * 4.5);
+  }
+  state.planets = state.planets.filter((planet) => !planet.isLeaving || planet.presence > 0);
+}
+
+function render() {
+  paint.setTransform(1, 0, 0, 1, 0, 0);
+  paint.drawImage(backdrop, 0, 0);
+  paint.setTransform(view.density, 0, 0, view.density, 0, 0);
+  for (let i = 0; i < STRING_COUNT; i++) drawString(i);
+  paint.globalCompositeOperation = 'lighter';
+  state.planets.forEach(drawTrail);
+  paint.globalCompositeOperation = 'source-over';
+  const farToNear = [...state.planets].sort((first, second) => first.y - second.y);
+  farToNear.filter((planet) => planet.y < 0).forEach(drawPlanet);
+  drawStar();
+  farToNear.filter((planet) => planet.y >= 0).forEach(drawPlanet);
+  drawRipples();
+  if (state.aim) return drawAim();
+  if (state.hover) drawHover();
+}
+
+let previousFrameSeconds = performance.now() / 1000;
+function frame(timestamp) {
+  const frameSeconds = timestamp / 1000;
+  const elapsedSeconds = clamp(frameSeconds - previousFrameSeconds, 0, 0.1);
+  previousFrameSeconds = frameSeconds;
+  simulate(elapsedSeconds, frameSeconds);
+  settle(elapsedSeconds);
+  measureGlow(elapsedSeconds);
+  render();
+  requestAnimationFrame(frame);
+}
+
+/* ---------- interaction ---------- */
+
+const HINT = 'Tap space for a new orbit, drag to throw one, tap a planet to add a moon.';
+function showHint(text) {
+  byId('hint').textContent = text;
+  byId('hint').classList.remove('is-quiet');
+}
+const announce = (text) => { byId('announcer').textContent = text; };
+
+function planetAt(screenX, screenY) {
+  return state.planets.find((planet) => {
+    const [x, y] = toScreen(planet.x, planet.y);
+    return !planet.isLeaving && Math.hypot(x - screenX, y - screenY) < planet.size * view.bodyScale + 8;
+  });
+}
+
+function launchFromAim(aim) {
+  const origin = toSpace(aim.startX, aim.startY);
+  const radius = Math.hypot(origin.x, origin.y);
+  const safeRadius = STAR_RADIUS * 2;
+  if (radius < safeRadius) {
+    const angle = radius > 0 ? Math.atan2(origin.y, origin.x) : 0;
+    origin.x = Math.cos(angle) * safeRadius;
+    origin.y = Math.sin(angle) * safeRadius;
+  }
+  if (!aim.isDragged) return circularLaunch(origin.x, origin.y);
+  return {
+    ...origin,
+    vx: (aim.currentX - aim.startX) / view.scaleX * LAUNCH_GAIN,
+    vy: (aim.currentY - aim.startY) / view.scaleY * LAUNCH_GAIN,
+  };
+}
+
+function noteLaunch() {
+  state.launches++;
+  if (state.launches >= 2) byId('hint').classList.add('is-quiet');
+  if (!byId('start').hidden) requestSound(true);
+}
+
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0 || state.aim) return;
+  canvas.setPointerCapture(event.pointerId);
+  const planet = planetAt(event.clientX, event.clientY);
+  state.hover = null;
+  state.aim = {
+    pointerId: event.pointerId, planet, isDragged: false,
+    startX: event.clientX, startY: event.clientY, currentX: event.clientX, currentY: event.clientY,
+  };
+});
+
+canvas.addEventListener('pointermove', (event) => {
+  const { aim } = state;
+  if (!aim) {
+    state.hover = event.pointerType === 'mouse' ? { screenX: event.clientX, screenY: event.clientY } : null;
+    return;
+  }
+  if (event.pointerId !== aim.pointerId) return;
+  aim.currentX = event.clientX;
+  aim.currentY = event.clientY;
+  aim.isDragged = aim.isDragged || Math.hypot(aim.currentX - aim.startX, aim.currentY - aim.startY) > TAP_PIXELS;
+});
+
+canvas.addEventListener('pointerup', (event) => {
+  const { aim } = state;
+  if (!aim || event.pointerId !== aim.pointerId) return;
+  state.aim = null;
+  noteLaunch();
+  if (aim.planet && !aim.isDragged) {
+    addMoon(aim.planet);
+    return;
+  }
+  launchPlanet(launchFromAim(aim), state.voice);
+});
+canvas.addEventListener('pointercancel', () => { state.aim = null; });
+canvas.addEventListener('pointerleave', () => { state.hover = null; });
+addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') state.aim = null;
+  if (event.key.toLowerCase() !== 'n' || event.target !== canvas) return;
+  const angle = Math.random() * TAU;
+  const radius = 0.25 + Math.random() * 0.7;
+  launchPlanet(circularLaunch(Math.cos(angle) * radius, Math.sin(angle) * radius), state.voice);
+  noteLaunch();
+  announce(`Planet launched, playing ${nameForMidi(midiForRadius(radius))}`);
+});
+
+byId('start').addEventListener('click', () => requestSound(true));
+byId('sound').addEventListener('click', () => requestSound(!state.isSoundWanted));
+byId('tempo').addEventListener('input', (event) => {
+  state.tempo = Number(event.target.value);
+  syncEcho();
+});
+byId('clear').addEventListener('click', () => {
+  clearSystem();
+  showHint(HINT);
+  state.launches = 0;
+  announce('All orbits cleared');
+});
+byId('reset').addEventListener('click', () => {
+  seedSystem();
+  announce('Starter system restored');
+});
+for (const [key, { label }] of Object.entries(SCALES)) byId('scale').add(new Option(label, key));
+byId('scale').value = state.scale;
+byId('scale').addEventListener('change', (event) => {
+  state.scale = event.target.value;
+  tuneDrone(0.5);
+});
+for (const [key, { label, rgb }] of Object.entries(VOICES)) {
+  const option = document.createElement('label');
+  option.className = 'voice';
+  option.title = label;
+  option.style.setProperty('--tint', rgba(rgb, 1));
+  const radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'voice', value: key, checked: key === state.voice });
+  radio.setAttribute('aria-label', label);
+  radio.addEventListener('change', () => { state.voice = key; });
+  option.append(radio, document.createElement('i'));
+  byId('voices').append(option);
+}
+document.addEventListener('visibilitychange', () => {
+  if (!sound.context || !state.isSoundWanted) return;
+  const change = document.hidden ? sound.context.suspend() : sound.context.resume();
+  change.catch(reportSoundFailure);
+});
+
+new ResizeObserver(resize).observe(byId('bar'));
+addEventListener('resize', resize);
+resize();
+showHint(HINT);
+seedSystem();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vesper · Gravitational Orbital Music Box</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#040813;color:#f8efdb;font:14px system-ui,sans-serif;overflow:hidden;color-scheme:dark}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+header,footer{position:absolute;display:flex;align-items:center;pointer-events:none}
+header{top:clamp(12px,3vh,36px);left:4%;right:4%;gap:12px}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+header>svg{width:46px;height:46px;color:#f4cf91;stroke-width:1.2}
+h1{font:normal 32px/1 Georgia,serif;margin:0;letter-spacing:1px}
+small{display:block;color:#dec599;font:10px/1.8 system-ui;letter-spacing:2.6px;text-transform:uppercase}
+button,select,input{pointer-events:auto;cursor:pointer}
+button,select{background:transparent;border:0;color:inherit;font:500 14px system-ui;min-height:40px}
+button{display:flex;align-items:center;justify-content:center;gap:8px;padding:0 12px;border-radius:10px}
+button:hover,select:hover{background:#ffffff12}
+#sound{margin-left:auto;color:#211807;background:#f5d69c;border-radius:32px;width:116px}
+#sound:hover{filter:brightness(1.09)}
+#sound[aria-pressed=true]{background:#171d29;color:#ffda96;border:1px solid #caa66f}
+#sound svg{color:inherit}
+footer{bottom:clamp(12px,3vh,36px);width:100%;flex-direction:column;gap:14px}
+#hint{color:#ced4de;font-size:13px;letter-spacing:.3px;text-shadow:0 1px 4px black}
+nav,label{display:flex;align-items:center}
+nav{background:#0d1421ed;border:1px solid #ffffff26;border-radius:20px;padding:12px 16px;box-shadow:0 10px 40px #0006;pointer-events:auto}
+label{gap:10px;padding:0 18px;border-right:1px solid #ffffff24;height:32px;margin-right:6px}
+label:first-child{padding-left:4px}
+label svg,button svg{color:#e8c891}
+select{padding:0 4px;border-radius:8px}
+option{background:#111927}
+input{accent-color:#efcb8f;width:clamp(76px,11vw,145px);margin:0}
+output{width:44px;font:13px monospace;color:#f9dca8}
+@media(max-width:680px){
+nav{padding:8px; border-radius:16px}
+label{padding:0 8px;gap:6px;margin-right:2px}
+button{padding:0 8px}
+button,select{font-size:13px}
+}
+@media(max-width:560px){
+nav{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:min(96%,380px)}
+label{border:0;padding:0;justify-content:center}
+label:nth-child(2) svg{display:none}
+input{width:22vw}
+header{gap:6px}
+h1{font-size:26px}
+small{font-size:8px;letter-spacing:1.5px}
+header>svg{width:34px}
+#sound{width:96px}
+#hint{font-size:12px}
+}
+@media(max-height:440px){footer{bottom:4px;gap:4px}header{top:4px}small,#hint{display:none}nav{padding:2px}}
+</style>
+<canvas aria-label="Orbital instrument. Click to add a planet or drag to shape its orbit."></canvas>
+<header>
+<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="17"/><ellipse cx="24" cy="24" rx="25" ry="8" transform="rotate(-36 24 24)"/><path fill="currentColor" d="M24 14Q25 23 32 24Q25 25 24 34Q23 25 16 24Q23 23 24 14"/><circle fill="currentColor" cx="35" cy="11" r="2.5"/></svg>
+<h1>Vesper<small>Orbital music box</small></h1>
+<button id="sound" aria-pressed="false" title="Toggle sound"><svg viewBox="0 0 20 20"><path d="M2 8v4m4-8v12m4-15v18m4-14v10m4-8v6"/></svg>Sound</button>
+</header>
+<footer>
+<div id="hint" role="status">Click to add a planet · Drag to shape its orbit</div>
+<nav aria-label="Music box controls">
+<label title="Musical scale"><svg viewBox="0 0 20 20"><path d="M7 14V5l10-2v9M7 8l10-2"/><ellipse cx="4.5" cy="15" rx="2.5" ry="2"/><ellipse cx="14.5" cy="13" rx="2.5" ry="2"/></svg>
+<select aria-label="Scale" id="scale"><option>D Pentatonic</option><option>A Minor</option><option>F Lydian</option><option>C Hirajoshi</option></select></label>
+<label title="Orbital speed"><svg viewBox="0 0 20 20"><path d="M2 16a9 9 0 1 1 16 0H2zm8-4 4-6"/></svg>
+<input type="range" aria-label="Speed" id="speed" min="0" max="2" step=".05" value="1"><output for="speed">1.00×</output></label>
+<button id="clear"><svg viewBox="0 0 20 20"><path d="M3 5h14M8 5V2h4v3M5 5l1 13h8l1-13M9 9v5m2-5v5"/></svg>Clear</button>
+<button id="reset"><svg viewBox="0 0 20 20"><path d="M3 3v5h5M3 8a7 7 0 1 1 1 7"/></svg>Reset</button>
+</nav></footer>
+<script>
+'use strict'
+const find = selector => document.querySelector(selector)
+const canvas=find('canvas'), brush=canvas.getContext('2d'), sky=document.createElement('canvas')
+const sound=find('#sound'), speed=find('#speed'), scale=find('#scale')
+const turn=Math.PI*2, step=turn/4, tilt=-.19
+const colors=['#ffbd69','#80f4ed','#ff9073','#91bcff','#ffd495','#c3a0ff','#74e1fa']
+let planets=[], waves=[], drag, width,height,center,radius,flatten,clock=0,flash=0
+let audio,mixer,volume,analyser,samples,isPlaying=false,energy=0
+
+function buildSynth(){
+  audio=new AudioContext()
+  mixer=audio.createGain()
+  volume=audio.createGain()
+  volume.gain.value=0
+  analyser=audio.createAnalyser()
+  analyser.fftSize=1024
+  samples=new Float32Array(1024)
+  mixer.connect(audio.createDynamicsCompressor()).connect(volume).connect(analyser).connect(audio.destination)
+  const echo=audio.createDelay(), feedback=audio.createGain(), filter=audio.createBiquadFilter()
+  echo.delayTime.value=.337
+  feedback.gain.value=.31
+  filter.frequency.value=2200
+  mixer.connect(echo).connect(filter).connect(feedback).connect(echo)
+  feedback.connect(volume)
+  const room=audio.createConvolver(), impulse=audio.createBuffer(2,audio.sampleRate*3,audio.sampleRate)
+  for(let channel=0;channel<2;channel++){
+    const noise=impulse.getChannelData(channel)
+    for(let i=0;i<noise.length;i++)noise[i]=(Math.random()*2-1)*(1-i/noise.length)**3
+  }
+  room.buffer=impulse
+  const wet=audio.createGain()
+  wet.gain.value=.29
+  mixer.connect(room).connect(wet).connect(volume)
+}
+function playNote(distance,x){
+  if(!isPlaying)return
+  const [root,...notes]=[[38,0,2,4,7,9],[33,0,2,3,5,7,8,10],[41,0,2,4,6,7,9,11],[36,0,2,3,7,8]][scale.selectedIndex]
+  const index=Math.max(0,Math.round((1-distance)*3.3*notes.length))
+  const pitch=root+12*Math.floor(index/notes.length)+notes[index%notes.length]
+  const frequency=440*2**((pitch-69)/12)
+  const pan=audio.createStereoPanner(), now=audio.currentTime
+  pan.pan.value=Math.max(-1,Math.min(1,x/radius))
+  pan.connect(mixer)
+  for(const [ratio,level,decay] of [[1,.135,3.5],[2.002,.043,1.8],[3.01,.022,1],[5.43,.014,.38]]){
+    const voice=audio.createOscillator(), envelope=audio.createGain()
+    voice.frequency.value=frequency*ratio
+    envelope.gain.setValueAtTime(0,now)
+    envelope.gain.linearRampToValueAtTime(level,now+.012)
+    envelope.gain.exponentialRampToValueAtTime(.00001,now+decay)
+    voice.connect(envelope).connect(pan)
+    voice.start(now)
+    voice.stop(now+decay)
+  }
+}
+sound.onclick=async()=>{
+  try{
+    if(!audio)buildSynth()
+    await audio.resume()
+    isPlaying=!isPlaying
+    volume.gain.setTargetAtTime(isPlaying?.78:0,audio.currentTime,.025)
+    sound.setAttribute('aria-pressed',String(isPlaying))
+    if(isPlaying && planets.length)playNote(planets[0].size,0)
+  }catch{
+    find('#hint').textContent='Audio unavailable. Allow sound and try again.'
+  }
+}
+speed.oninput=()=>find('output').value=Number(speed.value).toFixed(2)+'×'
+function drawSky(){
+  sky.width=canvas.width
+  sky.height=canvas.height
+  const space=sky.getContext('2d'), random=Math.random
+  const grid=Float32Array.from({length:65536},random)
+  function noise(x,y){
+    const i=Math.floor(x)+256*Math.floor(y)
+    const mix=(a,b,t)=>a+(b-a)*t*t*(3-2*t)
+    const row=j=>mix(grid[j&65535],grid[(j+1)&65535],x%1)
+    return mix(row(i),row(i+256),y%1)
+  }
+  const cloud=document.createElement('canvas')
+  cloud.width=Math.ceil(width/2)
+  cloud.height=Math.ceil(height/2)
+  const layer=cloud.getContext('2d'), pixels=layer.createImageData(cloud.width,cloud.height)
+  for(let i=0;i<pixels.data.length;i+=4){
+    const x=i/4%cloud.width/cloud.width,y=Math.floor(i/4/cloud.width)/cloud.height
+    let dust=0
+    for(let j=1;j<=64;j*=2)dust+=(noise(x*4*j,y*4*j)-.5)/j**.64
+    const mist=Math.exp(-10*(y-.88+.78*x+dust*.36)**2)*(.72+dust)**2
+    pixels.data.set([4+mist*(6+15*x),9+mist*(28-14*x),19+mist*39,255],i)
+  }
+  layer.putImageData(pixels,0,0)
+  space.drawImage(cloud,0,0,sky.width,sky.height)
+  space.scale(sky.width/width,sky.height/height)
+  for(let i=0;i<width*height/230;i++){
+    const x=random()*width,y=random()*height,r=.25+random()**6*1.05
+    space.fillStyle=i%4?'#d4eeff':'#ffdfae'
+    space.globalAlpha=.15+random()*.76
+    space.beginPath()
+    space.arc(x,y,r,0,turn)
+    space.fill()
+    if(i%93===0){
+      space.fillRect(x-4,y-.35,8,.7)
+      space.fillRect(x-.35,y-4,.7,8)
+    }
+  }
+}
+function resize(){
+  width=innerWidth
+  height=innerHeight
+  const density=Math.min(devicePixelRatio,2)
+  canvas.width=width*density
+  canvas.height=height*density
+  const top=find('header').getBoundingClientRect().bottom
+  const bottom=find('footer').getBoundingClientRect().top
+  center=(top+bottom)/2
+  flatten=Math.min(.94,Math.max(.58,height/width*.91))
+  radius=Math.max(30,Math.min(width*.455,(bottom-top)*.455/flatten))
+  drawSky()
+  brush.setTransform(density,0,0,density,width/2,center)
+}
+function point(body,angle){
+  const distance=body.size*(1-body.bend**2)/(1+body.bend*Math.cos(angle-body.axis))
+  const x=radius*distance*Math.cos(angle),y=radius*distance*Math.sin(angle)*flatten
+  return [x*Math.cos(tilt)-y*Math.sin(tilt),x*Math.sin(tilt)+y*Math.cos(tilt),distance]
+}
+function circle(x,y,r,fill,line,weight=1){
+  brush.beginPath()
+  brush.arc(x,y,r,0,turn)
+  if(fill){brush.fillStyle=fill;brush.fill()}
+  if(line){brush.strokeStyle=line;brush.lineWidth=weight;brush.stroke()}
+}
+function glow(x,y,r,color){
+  const light=brush.createRadialGradient(x,y,0,x,y,r)
+  for(const [at,alpha] of [[0,'ff'],[.18,'88'],[.46,'2a'],[1,'00']])light.addColorStop(at,color+alpha)
+  circle(x,y,r,light)
+}
+function stroke(from,to,color,weight=1){
+  brush.beginPath()
+  brush.moveTo(...from)
+  brush.lineTo(...to)
+  brush.strokeStyle=color
+  brush.lineWidth=weight
+  brush.stroke()
+}
+function dial(){
+  brush.save()
+  brush.rotate(tilt)
+  brush.scale(1,flatten)
+  circle(0,0,radius,null,'#f6d79a68')
+  circle(0,0,radius*.975,null,'#f6d79a33')
+  for(let i=0;i<180;i++){
+    brush.rotate(turn/180)
+    stroke([radius,0],[radius*(i%5?.986:.96),0],'#ffdb9a86')
+  }
+  for(let i=0;i<4;i++){
+    brush.rotate(step)
+    stroke([0,0],[radius,0],'#ffda9077',1.2)
+    brush.save()
+    brush.translate(radius,0)
+    brush.rotate(Math.PI/4)
+    brush.fillStyle='#ffda98'
+    brush.fillRect(-3,-3,6,6)
+    brush.restore()
+  }
+  brush.restore()
+}
+function orbit(body,preview=false){
+  brush.beginPath()
+  for(let i=0;i<=160;i++)brush.lineTo(...point(body,i*turn/160))
+  brush.lineWidth=1
+  brush.strokeStyle=preview?'#ffffffbd':body.color+'50'
+  if(preview)brush.setLineDash([4,5])
+  brush.stroke()
+  brush.setLineDash([])
+}
+function renderPlanet(body){
+  const {angle,color,direction}=body
+  let previous=point(body,angle)
+  for(let i=1;i<=58;i++){
+    const next=point(body,angle-direction*i*.028)
+    brush.globalAlpha=(1-i/58)**2
+    stroke(previous,next,color,2.8-i*.04)
+    brush.globalAlpha*=.14
+    stroke(previous,next,color,9-i*.13)
+    previous=next
+  }
+  brush.globalAlpha=1
+  const [x,y]=point(body,angle),r=body.diameter*Math.min(1.6,Math.max(.66,radius/260))/2
+  glow(x,y,r*4,color)
+  const surface=brush.createRadialGradient(x-r*.36,y-r*.4,0,x,y,r)
+  surface.addColorStop(0,'#ffffff')
+  surface.addColorStop(.43,color)
+  surface.addColorStop(1,'#182039')
+  circle(x,y,r,surface,color,.9)
+  if(body.ring){
+    brush.beginPath()
+    brush.ellipse(x,y,r*1.85,r*.4,-.48,0,Math.PI)
+    brush.strokeStyle=color
+    brush.lineWidth=2
+    brush.stroke()
+  }
+}
+function sun(){
+  if(analyser){
+    analyser.getFloatTimeDomainData(samples)
+    energy=energy*.8+.2*Math.sqrt(samples.reduce((sum,v)=>sum+v*v,0)/samples.length)
+  }
+  const r=Math.max(9,radius*.071)*(1+.08*flash+energy*1.5)
+  brush.globalCompositeOperation='lighter'
+  glow(0,0,r*6,'#ec6a1b')
+  glow(0,0,r*2,'#ffb331')
+  for(let i=0;i<96;i++){
+    const angle=i*turn/96,length=r*(1.22+.24*Math.sin(clock*2+i*31)+.48*(i%8===0))
+    stroke([0,0],[Math.cos(angle)*length,Math.sin(angle)*length],'#ffb45370')
+  }
+  circle(0,0,r,'#fff5c0')
+  circle(0,0,r*1.15,null,'#ffd78594')
+  brush.globalCompositeOperation='source-over'
+}
+function strike(body,angle){
+  const [x,y,distance]=point(body,angle)
+  playNote(distance,x)
+  waves.push({x,y,color:body.color,time:clock})
+  flash=1
+}
+function advance(body,seconds){
+  const before=Math.floor(body.angle/step)
+  const distance=point(body,body.angle)[2]
+  body.angle+=body.direction*seconds*.22*Math.sqrt(body.size*(1-body.bend**2))/distance**2
+  const after=Math.floor(body.angle/step)
+  if(before!==after)strike(body,Math.max(before,after)*step)
+}
+function locate(event){
+  const x=event.clientX-width/2,y=event.clientY-center
+  return [(x*Math.cos(tilt)+y*Math.sin(tilt))/radius,(y*Math.cos(tilt)-x*Math.sin(tilt))/flatten/radius]
+}
+function launch(){
+  const {x,y,endX,endY}=drag
+  const angle=Math.atan2(y,x),distance=Math.max(.18,Math.min(.93,Math.hypot(x,y)))
+  const horizontal=endX-x,vertical=endY-y
+  const outward=horizontal*Math.cos(angle)+vertical*Math.sin(angle)
+  const sideways=vertical*Math.cos(angle)-horizontal*Math.sin(angle)
+  const direction=sideways<-.02?-1:1
+  const axis=angle+direction*Math.atan2(-outward,Math.abs(sideways)-Math.abs(outward)*.35)
+  const cosine=Math.cos(angle-axis)
+  const bend=Math.min(.46,Math.hypot(horizontal,vertical)*.95,
+    (.96-distance)/(.96+distance*cosine),(distance-.155)/Math.max(.001,.155-distance*cosine))
+  const size=distance*(1+bend*cosine)/(1-bend*bend)
+  return {size,angle,bend,axis,direction,color:colors[planets.length%7],diameter:15}
+}
+canvas.onpointerdown=event=>{
+  if(drag||event.button!==0)return
+  canvas.setPointerCapture(event.pointerId)
+  const [x,y]=locate(event)
+  drag={x,y,endX:x,endY:y,id:event.pointerId}
+}
+canvas.onpointermove=event=>{
+  if(drag?.id===event.pointerId)[drag.endX,drag.endY]=locate(event)
+}
+canvas.onpointerup=event=>{
+  if(drag?.id!==event.pointerId)return
+  canvas.onpointermove(event)
+  const body=launch()
+  if(planets.length>=32)planets.shift()
+  planets.push(body)
+  strike(body,body.angle)
+  drag=null
+}
+canvas.onlostpointercapture=event=>{if(event.pointerId===drag?.id)drag=null}
+function clearSystem(){
+  planets=[]
+  waves=[]
+  drag=null
+}
+function reset(){
+  clearSystem()
+  planets=colors.map((color,i)=>({size:.205+i*.117,angle:[3.6,.55,2.12,5.21,3.23,1.02,5.96][i],
+    color,axis:0,bend:0,direction:1,diameter:[12,16,18,13,26,17,20][i],ring:i===4}))
+}
+find('#clear').onclick=clearSystem
+find('#reset').onclick=reset
+let last=performance.now()
+function frame(now){
+  const elapsed=Math.min(.06,(now-last)/1000)
+  clock+=elapsed
+  last=now
+  flash*=Math.exp(-elapsed*5)
+  brush.drawImage(sky,-width/2,-center,width,height)
+  dial()
+  for(const body of planets){
+    advance(body,elapsed*speed.value)
+    orbit(body)
+  }
+  sun()
+  for(const body of planets)renderPlanet(body)
+  waves=waves.filter(wave=>clock-wave.time<1)
+  for(const wave of waves){
+    const age=clock-wave.time
+    brush.globalAlpha=(1-age)**2
+    circle(wave.x,wave.y,8+age*46,null,wave.color,2)
+    glow(wave.x,wave.y,30,wave.color)
+  }
+  brush.globalAlpha=1
+  if(drag){
+    const body=launch()
+    orbit(body,true)
+    const start=point(body,body.angle)
+    stroke(start,point(body,body.angle+body.direction*.26),'white',3)
+    circle(...start.slice(0,2),7,body.color,'white')
+  }
+  requestAnimationFrame(frame)
+}
+window.onresize=resize
+resize()
+reset()
+requestAnimationFrame(frame)
+</script>
+</html>

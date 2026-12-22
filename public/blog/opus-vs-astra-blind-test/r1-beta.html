@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vesper • A koi nocturne</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#061420;color:#fff1cf;font:12px Arial,sans-serif;overflow:hidden}
+canvas{display:block;touch-action:none;cursor:crosshair}
+header,footer{position:absolute;left:5%;right:5%;display:flex;align-items:center;pointer-events:none}
+header{top:5%;justify-content:space-between}
+h1{font:italic clamp(34px,6vmin,66px)/1 Georgia,serif;letter-spacing:-.05em;margin:0}
+small{display:block;font-size:9px;letter-spacing:.32em;margin:9px 0 0 3px;color:#edc18c}
+button{pointer-events:auto;cursor:pointer;color:inherit;border:1px solid #ffe6b970;background:#061825bf;border-radius:40px;height:44px;display:flex;align-items:center;justify-content:center;gap:11px;letter-spacing:.05em;padding:0 19px;font:inherit}
+button:hover,button:focus-visible{background:#183b44;border-color:currentColor}
+b{display:flex;gap:3px;align-items:center;height:24px}
+i{height:2px;width:2px;background:#ffad75;border-radius:2px}
+[aria-pressed=true] i{background:#b8fff1}
+footer{bottom:5%;justify-content:center;letter-spacing:.09em;text-shadow:0 1px 4px #001321;text-align:center}
+@media(max-width:420px){footer{font-size:11px;letter-spacing:.03em}footer:before,footer:after{display:none}}
+</style>
+</head>
+<body>
+<canvas aria-label="A moonlit pond. Drag to play, or use keys 1 through 9."></canvas>
+<header><div><h1>Vesper</h1><small>KOI NOCTURNE</small></div>
+<button aria-pressed="false" aria-label="Toggle sound"><b><i></i><i></i><i></i><i></i><i></i></b>Sound</button></header>
+<footer aria-live="polite">Touch the water to begin</footer>
+<script>
+'use strict'
+const canvas=document.querySelector('canvas'), brush=canvas.getContext('2d')
+const button=document.querySelector('button'), hint=document.querySelector('footer')
+const bars=[...document.querySelectorAll('i')]
+const {sin,cos,PI,sqrt,atan2,hypot}=Math, circle=2*PI
+let width,height,size,time=0,energy=0,seed=72
+function random(){
+ seed=seed*16807%2147483647
+ return seed/2147483647
+}
+function resize(){
+ const ratio=Math.min(devicePixelRatio,2)
+ width=innerWidth
+ height=innerHeight
+ size=Math.min(width,height)
+ canvas.width=width*ratio
+ canvas.height=height*ratio
+ canvas.style.width=width+'px'
+ canvas.style.height=height+'px'
+ brush.setTransform(ratio,0,0,ratio,0,0)
+}
+resize()
+window.onresize=resize
+function oval(x,y,radius,vertical,color,angle=0){
+ brush.beginPath()
+ brush.ellipse(x,y,radius,vertical,angle,0,circle)
+ brush.fillStyle=color
+ brush.fill()
+}
+function glow(x,y,radius,color){
+ const light=brush.createRadialGradient(x,y,0,x,y,radius)
+ light.addColorStop(0,color)
+ light.addColorStop(1,'transparent')
+ brush.fillStyle=light
+ brush.fillRect(x-radius,y-radius,2*radius,2*radius)
+}
+const motes=Array.from({length:195},()=>[random(),random(),random()*circle])
+function pond(){
+ const radius=size*(.134+energy*.012), x=width/2,y=height*.47
+ brush.fillStyle='#06121f'
+ brush.fillRect(0,0,width,height)
+ glow(x,y,size*.84,'#146474')
+ glow(x,y,radius*2.6,'#f6b46771')
+ brush.save()
+ brush.translate(x,y)
+ brush.scale(radius,radius)
+ for(let i=-125;i<=125;i++){
+  const row=i/125
+  const shift=(.012+.06*(row+1)**2)*sin(38*row+time)*cos(16*row-time*.6)
+  const span=sqrt(1-row*row)
+  brush.fillStyle=i<0?'#fff2c9':'#ffdb9e'
+  brush.globalAlpha=.96-.29*Math.max(0,row)*(1+sin(i*.57+time))
+  brush.fillRect(shift-span,row,2*span,.012)
+ }
+ for(let i=0;i<110;i++){
+  const row=i*.027-.65
+  const drift=sin(i*47+time*.38)
+  brush.globalAlpha=.12+.22*cos(i+time)**2
+  oval(drift*(.5+row*.52),row,.04+.37*sin(i*62)**4,.004+.007*cos(i)**4,i%3?'#ffe7a9':'#124555')
+ }
+ brush.restore()
+ for(const [u,v,phase] of motes){
+  const horizontal=u*width+10*sin(time*.23+phase)
+  const vertical=v*height+6*cos(time*.37+phase)
+  const light=(.5+.5*sin(time+phase*4))**3
+  if(phase<1) glow(horizontal,vertical,10,'rgba(255,172,64,'+light*.6+')')
+  oval(horizontal,vertical,.55+light*1.2,.55+light,phase<1?'#ffcf72':'#a9ece452')
+  if(phase>5)oval(horizontal,vertical,10+light*25,.55,'#80c5cb26')
+ }
+}
+const ripples=[]
+function ripple(x,y,color){
+ ripples.push({x,y,color,start:time})
+ if(ripples.length>32)ripples.shift()
+}
+function drawRings(){
+ while(ripples.length && time-ripples[0].start>3)ripples.shift()
+ for(const ring of ripples){
+  for(let i=0;i<3;i++){
+   const age=(time-ring.start-i*.17)/3
+   if(age<=0)continue
+   const radius=size*.26*sqrt(age)
+   brush.globalAlpha=(1-age)**3*.72
+   brush.strokeStyle=ring.color
+   brush.lineWidth=1.5-i*.46
+   brush.beginPath()
+   brush.ellipse(ring.x,ring.y,radius,radius*.79,0,0,circle)
+   brush.stroke()
+  }
+ }
+ brush.globalAlpha=1
+}
+const ivory='#ffefd3',red='#f44824',gold='#ffb23f'
+const school=[ivory,red,gold].map((color,i)=>({
+ color,x:0,y:0,angle:0,phase:i*circle/3+.48,flash:0,
+ spots:Array.from({length:12},()=>[random()*70,random()*20-10,4+random()*10])
+}))
+function drawFin(x,y,length,span,color){
+ brush.save()
+ brush.translate(x,y)
+ brush.scale(length,span)
+ brush.fillStyle=color
+ brush.globalAlpha=.65
+ const shape=new Path2D('M0 0 Q.18 1.06 1 1 Q.72 .3 0 0')
+ brush.fill(shape)
+ brush.strokeStyle='#fff7cc'
+ brush.lineWidth=.017
+ for(let i=1;i<=7;i++){
+  brush.beginPath()
+  brush.moveTo(0,0)
+  brush.quadraticCurveTo(.19+i*.065,1-i*.085,1,1)
+  brush.stroke()
+ }
+ brush.restore()
+}
+function drawBody(fish,index,bend){
+ const shape=new Path2D()
+ shape.moveTo(-14,0)
+ shape.bezierCurveTo(-13,-17,20,-18,42,-11)
+ shape.bezierCurveTo(63,-5,73,bend-3,86,bend-2)
+ shape.lineTo(86,bend+2)
+ shape.bezierCurveTo(73,bend+3,63,5,42,11)
+ shape.bezierCurveTo(20,18,-13,17,-14,0)
+ brush.save()
+ brush.fillStyle=fish.color
+ brush.fill(shape)
+ brush.clip(shape)
+ for(const [x,y,radius] of fish.spots){
+  oval(x,y+bend*(x/86)**2,radius,radius*.81,[red,ivory,'#ff7521'][index])
+ }
+ oval(2,0,8,8,index===2?ivory:red)
+ for(let i=0;i<13;i++){
+  for(let j=-3;j<=3;j++){
+   const x=13+i*5
+   brush.beginPath()
+   brush.arc(x,j*5+i%2*2.5+bend*(x/86)**2,4,-.85,.85)
+   brush.strokeStyle='#fff4cb69'
+   brush.lineWidth=.62
+   brush.stroke()
+  }
+ }
+ const tone=brush.createLinearGradient(0,-15,0,15)
+ tone.addColorStop(0,'#42152d88')
+ tone.addColorStop(.45,'#fff8cb44')
+ tone.addColorStop(1,'#4b102377')
+ brush.fillStyle=tone
+ brush.fill(shape)
+ brush.restore()
+ for(const side of [-1,1]){
+  oval(-4,side*9,2.5,2.1,ivory)
+  oval(-4,side*9,1.8,1.6,'#191222')
+  oval(-4.5,side*9,.55,.55,'white')
+ }
+}
+let touch=null
+function swim(fish,index,seconds){
+ const phase=fish.phase+time*(.25+index*.034)
+ let x=width*.5+cos(phase)*Math.min(width*.31,size*.43)
+ let y=height*.49+sin(phase)*Math.min(height*.285,size*.36)
+ if(touch){
+  x=touch.x+cos(phase*2)*size*.18
+  y=touch.y+sin(phase*2)*size*.15
+ }
+ if(!fish.x && !fish.y){
+  fish.x=x
+  fish.y=y
+  fish.angle=phase+PI/2
+ }
+ const turn=atan2(y-fish.y,x-fish.x)-fish.angle
+ fish.angle+=atan2(sin(turn),cos(turn))*Math.min(1,seconds*4)
+ const speed=Math.min(size*.39,hypot(x-fish.x,y-fish.y)*2.6)
+ fish.x+=cos(fish.angle)*speed*seconds
+ fish.y+=sin(fish.angle)*speed*seconds
+ fish.flash*=Math.exp(-seconds*3)
+ brush.save()
+ brush.translate(fish.x,fish.y)
+ brush.rotate(fish.angle+PI)
+ const scale=size*(.0029-index*.00046)
+ brush.scale(scale,scale)
+ glow(24,0,63,'#000b1bb0')
+ if(fish.flash>.01)glow(0,0,47,'rgba(255,212,130,'+fish.flash+')')
+ const beat=time*3.4+index*5
+ const bend=12*sin(beat)
+ for(const side of [-1,1]){
+  drawFin(15,side*9,17+5*cos(beat),side*17,fish.color)
+  drawFin(48,side*6+bend*.24,16,side*8,fish.color)
+  drawFin(80,bend,32,side*15+6*sin(beat-.9),fish.color)
+ }
+ drawBody(fish,index,bend)
+ brush.restore()
+}
+let audio,master,meter,spectrum,nextBeat,step=0,isPlaying=false
+function prepareAudio(){
+ audio=new AudioContext()
+ master=audio.createGain()
+ master.gain.value=.65
+ meter=audio.createAnalyser()
+ spectrum=new Uint8Array(meter.frequencyBinCount)
+ const delay=audio.createDelay(), feedback=audio.createGain(), filter=audio.createBiquadFilter()
+ delay.delayTime.value=.5625
+ feedback.gain.value=.33
+ filter.frequency.value=1800
+ master.connect(delay).connect(filter).connect(feedback).connect(delay)
+ feedback.connect(meter)
+ const room=audio.createConvolver()
+ const impulse=audio.createBuffer(2,audio.sampleRate*3,audio.sampleRate)
+ for(let i=0;i<2;i++){
+  const samples=impulse.getChannelData(i)
+  for(let j=0;j<samples.length;j++)samples[j]=(random()*2-1)*(1-j/samples.length)**4
+ }
+ room.buffer=impulse
+ const wet=audio.createGain()
+ wet.gain.value=.32
+ master.connect(room).connect(wet).connect(meter)
+ master.connect(meter).connect(audio.createDynamicsCompressor()).connect(audio.destination)
+}
+function pluck(degree,x,volume,duration){
+ const frequency=146.832*2**(Math.floor(degree/5)+[0,2,5,7,9][(degree%5+5)%5]/12)
+ const now=audio.currentTime, pan=audio.createStereoPanner()
+ pan.pan.value=Math.max(-1,Math.min(1,x/width*1.6-.8))
+ pan.connect(master)
+ for(const [ratio,level,length] of [[1,1,1],[2.003,.35,.55],[3.01,.19,.25],[5.04,.08,.12]]){
+  const wave=audio.createOscillator(), gain=audio.createGain()
+  wave.frequency.setValueAtTime(frequency*ratio*1.008,now)
+  wave.frequency.exponentialRampToValueAtTime(frequency*ratio,now+.055)
+  gain.gain.setValueAtTime(0,now)
+  gain.gain.linearRampToValueAtTime(volume*level,now+.012)
+  gain.gain.exponentialRampToValueAtTime(.00001,now+duration*length)
+  wave.connect(gain).connect(pan)
+  wave.start(now)
+  wave.stop(now+duration*length+.02)
+ }
+}
+function playScore(){
+ if(!isPlaying)return
+ meter.getByteFrequencyData(spectrum)
+ energy=0
+ bars.forEach((bar,i)=>{
+  const level=Math.max(...spectrum.slice(2**i*3,2**i*6))/255
+  energy+=level/5
+  bar.style.transform='scaleY('+(1.5+level*9)+')'
+ })
+ if(audio.currentTime<nextBeat)return
+ nextBeat=Math.max(audio.currentTime+.18,nextBeat+.375)
+ const beat=step%16,root=[0,-2,-3,-1][Math.floor(step/16)%4]
+ step++
+ const degree=[root-5,null,5,7,null,4,root,null,root+3,9,null,7,3,null,5,null][beat]
+ if(degree===null)return
+ const fish=school[degree<1?0:degree<6?1:2]
+ const variation=degree>3?Math.round(fish.y/height*3)-1:0
+ pluck(degree+variation,fish.x,degree<1?.24:.106,degree<1?5:2.8)
+ fish.flash=1
+ ripple(fish.x,fish.y,fish.color)
+}
+function setSound(enabled){
+ try{
+  if(!audio)prepareAudio()
+  const change=enabled?audio.resume():audio.suspend()
+  change.catch(showFailure)
+  isPlaying=enabled
+  nextBeat=audio.currentTime
+  button.setAttribute('aria-pressed',String(enabled))
+  hint.textContent=enabled?'Drag to guide the koi · Play keys 1–9':'Touch the water to begin'
+  energy=0
+  bars.forEach(bar=>bar.style.transform='none')
+ }catch(error){showFailure(error)}
+}
+function showFailure(error){
+ isPlaying=false
+ button.setAttribute('aria-pressed','false')
+ hint.textContent='Audio unavailable · Tap Sound to retry'
+ console.error(error)
+}
+button.onclick=()=>setSound(!isPlaying)
+function strike(x,y,note){
+ if(!isPlaying)setSound(true)
+ ripple(x,y,ivory)
+ if(isPlaying)pluck(4+note,x,.17,2+y/height*2)
+}
+let lastStrike=0,lastNote=-1
+function playWater(event){
+ const {clientX:x,clientY:y}=event
+ touch={x,y}
+ const note=Math.min(8,Math.max(0,Math.floor(x/width*9)))
+ if(event.type==='pointermove' && (time-lastStrike<.075 || note===lastNote && time-lastStrike<.32))return
+ lastStrike=time
+ lastNote=note
+ strike(x,y,note)
+}
+canvas.onpointerdown=event=>{
+ canvas.setPointerCapture(event.pointerId)
+ playWater(event)
+}
+canvas.onpointermove=event=>{
+ if(canvas.hasPointerCapture(event.pointerId))playWater(event)
+}
+canvas.onlostpointercapture=()=>touch=null
+window.onkeydown=event=>{
+ if(event.repeat || !/^[1-9]$/.test(event.key))return
+ const note=Number(event.key)-1
+ strike((note+.5)*width/9,height*(.53+.19*sin(note)),note)
+}
+let previous=performance.now()
+function paint(now){
+ const seconds=Math.min(.06,(now-previous)/1000)
+ previous=now
+ time+=seconds
+ playScore()
+ pond()
+ drawRings()
+ school.forEach((fish,i)=>swim(fish,i,seconds))
+ requestAnimationFrame(paint)
+}
+requestAnimationFrame(paint)
+</script>
+</body>
+</html>

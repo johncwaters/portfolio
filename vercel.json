@@ -10,6 +10,15 @@
           "value": "default-src 'self'; script-src 'self'; connect-src 'self' https://us.i.posthog.com https://us-assets.i.posthog.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
         }
       ]
+    },
+    {
+      "source": "/blog/opus-vs-astra-blind-test/(r[1-5]-(?:alpha|beta)\\.html)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'sha256-nbvm1S3H4nBvI9prKLH+5Fc0wdMAJ55xEQaXmb0fb7M=' 'sha256-qFxatOKg+66XFkPWM77OFm0QChZpadHBZoRzhFmYnz8=' 'sha256-ZDHFswf/jNK1wslSjc3KzHWPKFzGfRtY9BbE9ogjhSs=' 'sha256-uUfu+y5xl8gpBF1EY7G2+7Ol/6OLsnBXLqByDYq4p1o=' 'sha256-Bd3xVEKN6YfoNPQneOLaGA8X+26jwqaQEl2U4MiqQgE=' 'sha256-m88D8y85TyoDywKWYLtoJuP0a78/RvkWkLfUFUZxG8g=' 'sha256-pweFvl8n4C0cLpzMnJqrGUrStRgEW/OOoe0IB/Gtj0k=' 'sha256-pDk9Yv9D9+QssXRtMor2iSWxpp8BC2Acfs+B8Y54p9A=' 'sha256-eUPzEpuoBe0xekBT1lyJout6YylOikHFuXvIlbpmXVY=' 'sha256-7u5FMjAGf2nVq3l5sY4P0nRCy6CmihoESKcic+s0v6Q=' 'sha256-p+V1q2jf8nwJ7FDBOy7mTpQA66douneHGc+byz1/QYw='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Long Shot Plinko</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --ink:#041512; --felt:#0a2e29; --felt-2:#124a41; --cream:#fff0cc; --sand:#b9c9b0;
+  --gold:#ffb72b; --tomato:#ff4a2e; --mint:#52dcb4;
+  --display:Impact,Haettenschweiler,"Franklin Gothic Heavy","Anton","Oswald","Roboto Condensed","Arial Narrow",sans-serif;
+  --text:"Trebuchet MS","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:var(--ink);color:var(--cream);font-family:var(--text)}
+body{-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block}
+#app{position:fixed;inset:0;display:grid;grid-template:"top" auto "field" minmax(0,1fr) "bottom" auto / minmax(0,1fr);
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#field{grid-area:field;position:relative;touch-action:none;cursor:crosshair}
+.top{grid-area:top;display:grid;grid-template-columns:auto 1fr auto auto;gap:4px 18px;align-items:center;padding:8px 14px 0}
+.bottom{grid-area:bottom;display:flex;gap:10px;align-items:stretch;justify-content:center;padding:4px 14px 10px}
+h1{font:400 24px/0.9 var(--display);letter-spacing:.02em;text-transform:uppercase;color:var(--gold);text-shadow:0 2px 0 #8d2413;white-space:nowrap}
+.label{display:block;font-size:12px;line-height:1.2;color:var(--sand)}
+.stat output{display:block;font:400 26px/1.05 var(--display);font-variant-numeric:tabular-nums;white-space:nowrap}
+#bank{transform-origin:0 50%;font-size:30px;color:var(--cream)}
+#best{color:var(--gold)}
+.fever{grid-column:1/-1;display:flex;align-items:center;gap:10px}
+.meter{flex:1;height:10px;border-radius:5px;background:#02100e;box-shadow:inset 0 0 0 1px #1d5a4f;overflow:hidden}
+.meter i{display:block;height:100%;width:100%;transform:scaleX(0);transform-origin:0 50%;background:linear-gradient(90deg,var(--gold),var(--tomato))}
+.fever.hot .meter{box-shadow:0 0 0 2px var(--gold)}
+.fever.hot .label{color:var(--gold)}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--cream);outline-offset:2px}
+button:disabled{opacity:.35;cursor:not-allowed}
+.plain{background:var(--felt-2);border-radius:8px;min-width:44px;min-height:44px;font-size:14px;font-weight:700;padding:0 12px;transition:background .12s}
+.plain:hover:not(:disabled){background:#1a6257}
+.plain:active:not(:disabled){transform:translateY(2px)}
+#sound[aria-pressed=false]{background:#0a2621;color:#8aa199;text-decoration:line-through}
+.bet{display:flex;align-items:center;gap:4px}
+.bet .plain{font-size:22px;padding:0}
+.bet div{min-width:66px;text-align:center}
+.bet output{font:400 24px/1 var(--display);font-variant-numeric:tabular-nums}
+.risk{display:flex;border:0;padding:0;border-radius:8px;overflow:hidden;background:#061f1b}
+.risk button{background:none;min-height:44px;padding:0 13px;font-size:14px;font-weight:700;color:var(--sand)}
+.risk button:hover{color:var(--cream)}
+.risk button:focus-visible{outline-offset:-3px}
+.risk button[aria-pressed=true]{background:var(--risk);color:var(--ink)}
+#drop{flex:0 1 190px;min-height:48px;border-radius:10px;background:var(--tomato);color:#fff8e6;font:400 26px/1 var(--display);letter-spacing:.04em;text-transform:uppercase;
+  box-shadow:0 5px 0 #96220f;touch-action:none;transition:transform .05s,box-shadow .05s}
+#drop:hover{background:#ff5d42}
+#drop.held{transform:translateY(4px);box-shadow:0 1px 0 #96220f}
+.recent,.keys{display:none}
+#bust{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;background:rgba(4,21,18,.82);cursor:default}
+#bust[hidden]{display:none}
+#bust h2{font:400 clamp(44px,9vw,84px)/.95 var(--display);text-transform:uppercase;color:var(--tomato)}
+#bust p{font-size:16px;max-width:30ch;line-height:1.4}
+#refill{margin-top:6px;min-height:54px;padding:0 34px;border-radius:10px;background:var(--gold);color:var(--ink);font:400 26px/1 var(--display);text-transform:uppercase;box-shadow:0 5px 0 #a3650a}
+#refill:active{transform:translateY(4px);box-shadow:0 1px 0 #a3650a}
+@media (max-width:560px){
+  .top{gap:4px 14px;grid-template-columns:1fr auto auto}
+  h1{display:none}
+  .bottom{flex-wrap:wrap}
+  .bet,.risk{flex:1 1 auto;justify-content:center}
+  .risk button{flex:1}
+  #drop{flex:1 1 100%;min-height:58px}
+}
+@media (min-width:820px) and (min-aspect-ratio:5/4){
+  #app{grid-template:"top field" minmax(0,1fr) "bottom field" auto / clamp(216px,19vw,320px) minmax(0,1fr)}
+  .top{display:flex;flex-direction:column;align-items:stretch;gap:clamp(8px,1.8vh,20px);padding:18px 0 0 20px;min-height:0;overflow:hidden}
+  .bottom{flex-direction:column;gap:10px;padding:10px 0 20px 20px}
+  h1{font-size:clamp(38px,4.3vw,72px);white-space:normal}
+  #bank{font-size:clamp(38px,3.8vw,62px)}
+  #best{font-size:clamp(24px,2.2vw,36px)}
+  .fever{flex-direction:column;align-items:stretch;gap:5px}
+  .meter{flex:none;height:14px;border-radius:7px}
+  .bet{justify-content:space-between}
+  .risk button{flex:1;padding:0 4px}
+  #drop{flex:none;min-height:clamp(56px,9vh,84px);font-size:32px}
+  #sound{order:9;align-self:flex-start;min-height:36px;margin-top:auto}
+}
+@media (min-width:820px) and (min-aspect-ratio:5/4) and (min-height:640px){
+  .recent{display:block}
+  #recent{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;list-style:none;padding:0;min-height:26px}
+  #recent li{font:400 16px/26px var(--display);padding:0 8px;border-radius:5px;color:var(--ink)}
+  .keys{display:block;font-size:13px;line-height:1.5;color:var(--sand)}
+}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-hidden="true"></canvas>
+<main id="app">
+  <section class="top" aria-label="Score">
+    <h1>Long Shot</h1>
+    <div class="stat"><span class="label">Credits</span><output id="bank">1,000</output></div>
+    <div class="stat"><span class="label">Best win</span><output id="best">0</output></div>
+    <button class="plain" id="sound" type="button" aria-pressed="true">Sound</button>
+    <div class="fever" id="fever"><span class="label">Fever</span><div class="meter" id="meter" role="meter" aria-label="Fever" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div></div>
+    <div class="recent"><span class="label">Last drops</span><ol id="recent"></ol></div>
+  </section>
+  <div id="field">
+    <div id="bust" hidden>
+      <h2>Busted</h2>
+      <p>The house spots you 1,000 credits. The edges are still waiting.</p>
+      <button id="refill" type="button">Refill</button>
+    </div>
+  </div>
+  <section class="bottom" aria-label="Controls">
+    <p class="keys">Space drops, arrows aim and set the bet, 1 2 3 set risk, M mutes.</p>
+    <div class="bet">
+      <button class="plain" id="betDown" type="button" aria-label="Lower bet">&minus;</button>
+      <div><span class="label">Bet</span><output id="bet">10</output></div>
+      <button class="plain" id="betUp" type="button" aria-label="Raise bet">+</button>
+    </div>
+    <div class="risk" role="group" aria-label="Risk">
+      <button type="button" data-risk="low" style="--risk:var(--mint)">Low</button>
+      <button type="button" data-risk="medium" style="--risk:var(--gold)">Medium</button>
+      <button type="button" data-risk="high" style="--risk:var(--tomato)">High</button>
+    </div>
+    <button id="drop" type="button">Drop</button>
+  </section>
+</main>
+
+<script id="core">
+'use strict';
+const TAU = Math.PI * 2;
+const G = 56, ROWS = 12, TOP_PEGS = 5, ROW_H = 46, CX = 450, TOP_Y = 108;
+const WORLD_W = 900, WORLD_H = 706, PEG_R = 6.5, BALL_R = 10.5;
+const LAST_Y = TOP_Y + (ROWS - 1) * ROW_H, LAND_Y = LAST_Y + 26;
+const SLOTS = TOP_PEGS + ROWS - 2, SLOT_X = CX - SLOTS * G / 2, AIM_MAX = 1.72 * G;
+const GRAVITY = 1900, SIDE_DRAG = 5, MAX_SIDE = 200, BUMPER_KICK = 400, BOUNCE_LOW = 0.42, BOUNCE_HIGH = 0.66, MIN_BOUNCE = 85, STEP = 1 / 240, MAX_SPEED = 860, MAX_BALLS = 110;
+const RAIL_LEN = Math.hypot(ROW_H, G / 2);
+const FEVER_HITS = 1300, STORM_BALLS = 12, STORM_PAY = 2, MAX_BOOST = 5;
+const RECHARGE_DROPS = { gold: 9, split: 16 };
+const PAYS = {
+  low: [10, 4, 2, 1.4, 1.1, 0.8, 0.6, 0.5],
+  medium: [33, 10, 4, 2, 1, 0.5, 0.4, 0.3],
+  high: [100, 25, 7, 2, 0.6, 0.3, 0.2, 0.2],
+};
+const payAt = (risk, slot) => PAYS[risk][Math.min(slot, SLOTS - 1 - slot)];
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const between = (low, high) => low + Math.random() * (high - low);
+
+function buildPegRows() {
+  const bumpers = new Set(['5:2', '5:7', '8:6']);
+  return Array.from({ length: ROWS }, (_, row) => {
+    const count = TOP_PEGS + row;
+    return Array.from({ length: count }, (_, i) => {
+      const isBumper = bumpers.has(row + ':' + i);
+      return { row, x: CX + (i - (count - 1) / 2) * G, y: TOP_Y + row * ROW_H, r: isBumper ? 14 : PEG_R,
+        kind: isBumper ? 'bumper' : 'peg', heat: 0, isRail: i === 0 || i === count - 1 };
+    });
+  });
+}
+
+class Machine {
+  constructor(on) {
+    this.on = on;
+    this.rows = buildPegRows();
+    this.pegs = this.rows.flat();
+    this.balls = [];
+    this.charge = 0;
+    this.recharging = [];
+    ['gold', 'gold', 'split'].forEach(kind => this.placePower(kind));
+  }
+  placePower(kind) {
+    const free = this.pegs.filter(p => p.kind === 'peg' && p.row > 1 && p.row < 10 && Math.abs(p.x - CX) < 2.7 * G);
+    const peg = free[Math.floor(Math.random() * free.length)];
+    peg.kind = kind;
+    peg.r = 10.5;
+    this.on.power(peg);
+  }
+  spendPower(peg) {
+    this.recharging.push({ kind: peg.kind, drops: RECHARGE_DROPS[peg.kind] });
+    peg.kind = 'peg';
+    peg.r = PEG_R;
+  }
+  drop(x, bet, risk, isFree) {
+    const ball = { x, y: 44, px: x, py: 44, vx: between(-45, 45), vy: 60, bet, risk, isFree, boost: 1, hits: 0,
+      age: 0, spin: between(-4, 4), angle: between(0, TAU), lastPeg: null, lastHitAge: -1, trail: [] };
+    this.balls.push(ball);
+    if (isFree) return ball;
+    this.recharging.forEach(r => { r.drops--; });
+    const ready = this.recharging.filter(r => r.drops <= 0);
+    this.recharging = this.recharging.filter(r => r.drops > 0);
+    ready.forEach(r => this.placePower(r.kind));
+    return ball;
+  }
+  split(ball) {
+    const twin = { ...ball, vx: -ball.vx + between(-60, 60), trail: [], lastPeg: ball.lastPeg };
+    ball.x += 3; twin.x -= 3;
+    this.balls.push(twin);
+  }
+  hitPeg(ball, peg, impact) {
+    if (peg === ball.lastPeg && ball.age - ball.lastHitAge < 0.09) return;
+    ball.lastPeg = peg;
+    ball.lastHitAge = ball.age;
+    ball.hits++;
+    peg.heat = 1;
+    if (!ball.isFree) this.charge += ball.bet * (peg.kind === 'bumper' ? 4 : 1);
+    const kind = peg.kind;
+    if (kind === 'gold') { ball.boost = Math.min(MAX_BOOST, ball.boost + 1); this.spendPower(peg); }
+    if (kind === 'split') { this.spendPower(peg); this.split(ball); }
+    this.on.hit(ball, peg, kind, impact);
+  }
+  collidePegs(ball) {
+    const row = clamp(Math.round((ball.y - TOP_Y) / ROW_H), 0, ROWS - 1);
+    const pegs = this.rows[row];
+    const peg = pegs[clamp(Math.round((ball.x - pegs[0].x) / G), 0, pegs.length - 1)];
+    const dx = ball.x - peg.x, dy = ball.y - peg.y, reach = peg.r + BALL_R, distance = Math.hypot(dx, dy) || 0.01;
+    if (distance >= reach) return;
+    const nx = dx / distance, ny = dy / distance;
+    ball.x = peg.x + nx * reach;
+    ball.y = peg.y + ny * reach;
+    const approach = ball.vx * nx + ball.vy * ny;
+    if (approach >= 0) return;
+    const floor = peg.kind === 'bumper' ? BUMPER_KICK : MIN_BOUNCE;
+    const away = Math.max(-approach * between(BOUNCE_LOW, BOUNCE_HIGH), floor);
+    ball.vx += (away - approach) * nx + between(-26, 26);
+    ball.vy += (away - approach) * ny;
+    ball.spin = clamp((ball.vx * -ny + ball.vy * nx) / BALL_R * 0.6, -22, 22);
+    this.hitPeg(ball, peg, -approach);
+  }
+  collideRails(ball) {
+    const side = ball.x < CX ? 1 : -1;
+    const rise = Math.max(0, (ball.y - TOP_Y) / ROW_H);
+    const railX = CX - side * (2 + rise / 2) * G;
+    const nx = rise > 0 ? side * ROW_H / RAIL_LEN : side, ny = rise > 0 ? G / 2 / RAIL_LEN : 0;
+    const depth = BALL_R + 3 - (ball.x - railX) * nx;
+    if (depth <= 0) return;
+    ball.x += nx * depth; ball.y += ny * depth;
+    const approach = ball.vx * nx + ball.vy * ny;
+    if (approach >= 0) return;
+    ball.vx -= 1.6 * approach * nx; ball.vy -= 1.6 * approach * ny;
+    if (approach < -60) this.on.rail(ball, side);
+  }
+  collideSlots(ball) {
+    const slot = clamp(Math.floor((ball.x - SLOT_X) / G), 0, SLOTS - 1);
+    const left = SLOT_X + slot * G + BALL_R + 2, right = left + G - 2 * BALL_R - 4;
+    if (ball.x < left) ball.vx = Math.abs(ball.vx) * 0.5;
+    if (ball.x > right) ball.vx = -Math.abs(ball.vx) * 0.5;
+    ball.x = clamp(ball.x, left, right);
+  }
+  collideBalls() {
+    const balls = this.balls;
+    for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) {
+      const a = balls[i], b = balls[j], dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
+      if (d2 >= 4 * BALL_R * BALL_R || d2 < 0.0001) continue;
+      const distance = Math.sqrt(d2), nx = dx / distance, ny = dy / distance, push = (2 * BALL_R - distance) / 2;
+      a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
+      const closing = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+      if (closing >= 0) continue;
+      const impulse = closing * 0.8;
+      a.vx += impulse * nx; a.vy += impulse * ny; b.vx -= impulse * nx; b.vy -= impulse * ny;
+    }
+  }
+  moveBall(ball) {
+    ball.px = ball.x; ball.py = ball.y;
+    ball.age += STEP;
+    ball.vy += GRAVITY * STEP;
+    ball.vx = clamp(ball.vx * (1 - SIDE_DRAG * STEP), -MAX_SIDE, MAX_SIDE);
+    if (ball.age > 9) ball.vx += between(-40, 40);
+    const speed = Math.hypot(ball.vx, ball.vy);
+    if (speed > MAX_SPEED) { ball.vx *= MAX_SPEED / speed; ball.vy *= MAX_SPEED / speed; }
+    ball.x += ball.vx * STEP; ball.y += ball.vy * STEP;
+    ball.angle += ball.spin * STEP;
+    this.collidePegs(ball);
+    if (ball.y > LAST_Y + 3) { this.collideSlots(ball); return; }
+    this.collideRails(ball);
+  }
+  land(ball) {
+    const slot = clamp(Math.floor((ball.x - SLOT_X) / G), 0, SLOTS - 1);
+    const multiplier = payAt(ball.risk, slot) * ball.boost * (ball.isFree ? STORM_PAY : 1);
+    this.on.land(ball, slot, multiplier, Math.round(ball.bet * multiplier));
+  }
+  step() {
+    this.balls.slice().forEach(ball => this.moveBall(ball));
+    this.collideBalls();
+    const landed = this.balls.filter(ball => ball.y > LAND_Y);
+    if (!landed.length) return;
+    this.balls = this.balls.filter(ball => ball.y <= LAND_Y);
+    landed.forEach(ball => this.land(ball));
+  }
+}
+</script>
+
+<script id="game">
+'use strict';
+const $ = id => document.getElementById(id);
+const canvas = $('stage'), ctx = canvas.getContext('2d'), field = $('field');
+const COLOR = { ink: '#041512', felt: '#0a2e29', cream: '#fff0cc', gold: '#ffb72b', orange: '#ff8228', tomato: '#ff4a2e', mint: '#52dcb4' };
+const RISK_COLOR = { low: COLOR.mint, medium: COLOR.gold, high: COLOR.tomato };
+const DISPLAY = getComputedStyle(document.documentElement).getPropertyValue('--display');
+const BETS = [10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000];
+const REFILL = 1000, SAVE_KEY = 'long-shot-plinko';
+const isCalm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const whole = value => Math.round(value).toLocaleString('en-US');
+const times = value => (value >= 10 ? Math.round(value) : +value.toFixed(1)) + '×';
+
+const game = { bank: REFILL, shownBank: REFILL, best: 0, bet: 10, risk: 'medium', aim: CX, streak: 0, time: 0, accumulator: 0,
+  isHolding: false, fireWait: 0, keyAim: 0, speed: 1, freeze: 0, focus: null, focusRest: 0, heartbeat: 0, hasPlayed: false,
+  recoil: 0, bustShownAt: 0, storm: null, heatWave: 0 };
+const view = { width: 0, height: 0, dpr: 1, scale: 1, x: 0, y: 0, zoom: 1, focusX: CX, focusY: 350, shake: 0, flash: 0, tension: 0 };
+const fx = { sparks: [], rings: [], pops: [], flyers: [], confetti: [], banner: null, timers: [] };
+const slotState = Array.from({ length: SLOTS }, () => ({ press: 0, glow: 0, pop: null }));
+
+/* ---------- sound ---------- */
+const sound = { audio: null, out: null, noise: null, isOn: true, lastClick: 0, lastClink: 0 };
+function wakeSound() {
+  if (sound.audio) { if (sound.audio.state === 'suspended') sound.audio.resume().catch(reportSoundFailure); return; }
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!Audio) return;
+  const audio = sound.audio = new Audio();
+  const squash = audio.createDynamicsCompressor();
+  squash.threshold.value = -16; squash.ratio.value = 6; squash.attack.value = 0.002; squash.release.value = 0.16;
+  sound.out = audio.createGain();
+  sound.out.gain.value = sound.isOn ? 0.75 : 0;
+  sound.out.connect(squash).connect(audio.destination);
+  sound.noise = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
+  const samples = sound.noise.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+}
+function reportSoundFailure(error) { console.warn('Sound could not start', error); }
+function canPlay() { return sound.isOn && sound.audio && sound.audio.state === 'running'; }
+function envelope(at, duration, gain, attack, pan) {
+  const audio = sound.audio, node = audio.createGain(), panner = audio.createStereoPanner ? audio.createStereoPanner() : null;
+  node.gain.setValueAtTime(0.0001, at);
+  node.gain.exponentialRampToValueAtTime(gain, at + attack);
+  node.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+  if (!panner) { node.connect(sound.out); return node; }
+  panner.pan.value = pan;
+  node.connect(panner).connect(sound.out);
+  return node;
+}
+function tone(frequency, duration, { type = 'sine', gain = 0.2, to = 0, wait = 0, attack = 0.002, pan = 0 } = {}) {
+  if (!canPlay()) return;
+  const at = sound.audio.currentTime + wait, osc = sound.audio.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(frequency, at);
+  if (to) osc.frequency.exponentialRampToValueAtTime(to, at + duration);
+  osc.connect(envelope(at, duration, gain, attack, pan));
+  osc.start(at); osc.stop(at + duration + 0.02);
+}
+function hiss(duration, { from = 2000, to = 0, q = 1, gain = 0.2, wait = 0, attack = 0.002, filter = 'bandpass', pan = 0 } = {}) {
+  if (!canPlay()) return;
+  const audio = sound.audio, at = audio.currentTime + wait, source = audio.createBufferSource(), shape = audio.createBiquadFilter();
+  source.buffer = sound.noise; source.loop = true;
+  shape.type = filter; shape.Q.value = q;
+  shape.frequency.setValueAtTime(from, at);
+  if (to) shape.frequency.exponentialRampToValueAtTime(to, at + duration);
+  source.connect(shape).connect(envelope(at, duration, gain, attack, pan));
+  source.start(at, Math.random()); source.stop(at + duration + 0.02);
+}
+const LADDER = [0, 2, 4, 7, 9];
+const ladder = step => 2 ** ((LADDER[step % 5] + 12 * Math.floor(step / 5)) / 12);
+const play = {
+  peg(ball, peg, impact) {
+    const now = performance.now();
+    if (now - sound.lastClick < 20) return;
+    sound.lastClick = now;
+    const edge = Math.abs(ball.x - CX) / (SLOTS * G / 2), pan = clamp((ball.x - CX) / 480, -0.8, 0.8);
+    const pitch = 300 * ladder(peg.row + Math.floor(edge * 4)), loud = clamp(impact / 520, 0.25, 1);
+    tone(pitch, 0.07 + edge * 0.05, { type: 'triangle', gain: 0.17 * loud, pan });
+    tone(pitch * 2.76, 0.03, { gain: 0.08 * loud, pan });
+    hiss(0.014, { from: 5200, gain: 0.14 * loud, pan });
+  },
+  bumper() { tone(190, 0.16, { type: 'square', gain: 0.13, to: 620 }); tone(95, 0.12, { gain: 0.3, to: 50 }); },
+  gold() { [0, 4, 7, 12].forEach((n, i) => tone(880 * 2 ** (n / 12), 0.2, { type: 'triangle', gain: 0.16, wait: i * 0.045 })); },
+  split() { tone(520, 0.2, { type: 'sawtooth', gain: 0.09, to: 1560 }); tone(520, 0.2, { type: 'sawtooth', gain: 0.09, to: 260, wait: 0.05 }); },
+  drop() { tone(230, 0.07, { type: 'triangle', gain: 0.15, to: 120 }); hiss(0.025, { from: 1500, gain: 0.12 }); },
+  clink(wait = 0) {
+    const now = performance.now();
+    if (!wait && now - sound.lastClink < 32) return;
+    sound.lastClink = now;
+    const pitch = between(2300, 3300);
+    tone(pitch, 0.13, { gain: 0.07, wait }); tone(pitch * 1.48, 0.09, { gain: 0.045, wait });
+  },
+  dud() { tone(150, 0.13, { gain: 0.24, to: 62 }); hiss(0.05, { from: 420, gain: 0.12 }); },
+  win(multiplier) {
+    const notes = clamp(Math.floor(2 + multiplier), 2, 7), base = 440 * ladder(Math.min(game.streak, 8)) / 1.2;
+    for (let i = 0; i < notes; i++) tone(base * ladder(i), 0.17, { type: 'triangle', gain: 0.15, wait: i * 0.05 });
+    play.clink(0.04);
+  },
+  big() {
+    [0, 0.11, 0.22, 0.38].forEach((wait, i) => [1, 1.26, 1.5].forEach(ratio =>
+      tone(392 * ratio * ladder(i), i === 3 ? 0.75 : 0.14, { type: 'sawtooth', gain: 0.055, wait })));
+    tone(98, 0.5, { gain: 0.34, to: 45 });
+    for (let i = 0; i < 12; i++) play.clink(0.3 + i * 0.06);
+  },
+  jackpot() {
+    tone(120, 1.2, { gain: 0.5, to: 28 }); hiss(1.4, { from: 6000, to: 300, gain: 0.3, filter: 'lowpass' });
+    const chords = [[261.6, 329.6, 392], [349.2, 440, 523.3], [392, 493.9, 587.3], [523.3, 659.3, 784]];
+    chords.forEach((chord, i) => chord.forEach(pitch => {
+      const wait = 0.12 + i * 0.27, length = i === 3 ? 1.9 : 0.27;
+      tone(pitch, length, { type: 'sawtooth', gain: 0.075, wait, attack: 0.01 });
+      tone(pitch * 2.005, length, { type: 'square', gain: 0.028, wait, attack: 0.01 });
+    }));
+    for (let i = 0; i < 16; i++) tone(1046 * ladder(i % 10), 0.16, { type: 'triangle', gain: 0.08, wait: 1 + i * 0.07 });
+    for (let i = 0; i < 34; i++) play.clink(0.4 + i * 0.065);
+  },
+  fever() {
+    hiss(0.95, { from: 250, to: 7000, gain: 0.34, attack: 0.6, q: 1.6 });
+    tone(90, 0.9, { type: 'sawtooth', gain: 0.13, to: 900, attack: 0.4 });
+    [0, 4, 7, 12, 16].forEach(n => tone(330 * 2 ** (n / 12), 0.7, { type: 'square', gain: 0.045, wait: 0.86 }));
+    tone(130, 0.6, { gain: 0.45, to: 36, wait: 0.86 });
+  },
+  heart(level) { [0, 0.13].forEach(wait => tone(72, 0.16, { gain: 0.5, to: 40, wait })); tone(330 + level * 520, 0.3, { type: 'triangle', gain: 0.06, attack: 0.1 }); },
+  miss() { tone(392, 0.2, { type: 'triangle', gain: 0.14, to: 370 }); tone(294, 0.4, { type: 'triangle', gain: 0.14, to: 210, wait: 0.17 }); },
+  boom() { tone(150, 0.4, { gain: 0.24, to: 40 }); hiss(0.5, { from: 3200, to: 500, gain: 0.13 }); },
+  tick() { tone(660, 0.04, { type: 'triangle', gain: 0.12 }); },
+  bust() { [392, 330, 262, 196].forEach((pitch, i) => tone(pitch, 0.26, { type: 'triangle', gain: 0.17, wait: i * 0.16 })); },
+};
+
+/* ---------- effects ---------- */
+function addSpark(spark) { if (fx.sparks.length < 520) fx.sparks.push({ age: 0, gravity: 700, size: 3, ...spark }); }
+function burst(x, y, count, colors, speed, extra = {}) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * TAU, force = speed * between(0.25, 1);
+    addSpark({ x, y, vx: Math.cos(angle) * force, vy: Math.sin(angle) * force, life: between(0.25, 0.65), color: colors[i % colors.length], ...extra });
+  }
+}
+function ring(x, y, size, color, width = 3, life = 0.4) { if (fx.rings.length < 90) fx.rings.push({ x, y, size, color, width, life, age: 0 }); }
+function pop(x, y, text, color, size = 24, life = 0.9) {
+  if (fx.pops.length > 40) fx.pops.shift();
+  const note = { x: clamp(x, 70, WORLD_W - 70), y, text, color, size, life, age: 0 };
+  fx.pops.push(note);
+  return note;
+}
+function coinFountain(x, count) {
+  for (let i = 0; i < count; i++) addSpark({ x, y: LAST_Y + 20, vx: between(-330, 330) + (CX - x) * 0.45, vy: between(-1000, -420), gravity: 1250,
+    life: between(1.2, 2.2), color: COLOR.gold, size: between(6, 10), isCoin: true, phase: Math.random() * TAU });
+}
+function flyCoins(x, count) {
+  const from = toScreen(x, LAST_Y + 30), box = $('bank').getBoundingClientRect();
+  for (let i = 0; i < count && fx.flyers.length < 60; i++) fx.flyers.push({ x0: from.x, y0: from.y, x1: box.left + Math.min(60, box.width / 2), y1: box.top + box.height / 2,
+    bend: between(-120, 60), age: -i * 0.05, life: between(0.5, 0.7) });
+}
+function confetti(count) {
+  const colors = [COLOR.gold, COLOR.tomato, COLOR.mint, COLOR.cream];
+  for (let i = 0; i < count; i++) fx.confetti.push({ x: between(0, view.width), y: between(-view.height * 0.6, -10), vx: between(-30, 30), vy: between(120, 300),
+    phase: Math.random() * TAU, turn: between(3, 9), color: colors[i % 4], size: between(5, 10), age: 0, life: 5 });
+}
+function firework() {
+  const x = between(120, 780), y = between(90, 380), color = [COLOR.gold, COLOR.tomato, COLOR.mint, COLOR.cream][Math.floor(Math.random() * 4)];
+  for (let i = 0; i < 38; i++) {
+    const angle = i / 38 * TAU, force = i % 2 ? 330 : 210;
+    addSpark({ x, y, vx: Math.cos(angle) * force, vy: Math.sin(angle) * force, gravity: 240, life: between(0.7, 1.1), color, size: 4 });
+  }
+  ring(x, y, 130, color, 4, 0.5);
+  play.boom();
+}
+function later(seconds, run) { fx.timers.push({ left: seconds, run }); }
+function shake(amount) { if (!isCalm) view.shake = Math.min(22, Math.max(view.shake, amount)); }
+function banner(title, amount, color, life = 2.4) { fx.banner = { title, amount, color, life, age: 0 }; }
+
+/* ---------- rules ---------- */
+const machine = new Machine({
+  power(peg) { if (typeof fx !== 'undefined') ring(peg.x, peg.y, 46, peg.kind === 'gold' ? COLOR.gold : COLOR.mint); },
+  rail(ball) { burst(ball.x, ball.y, 3, [COLOR.gold], 120); },
+  hit: onHit,
+  land: onLand,
+});
+
+function onHit(ball, peg, kind, impact) {
+  if (kind === 'peg') {
+    play.peg(ball, peg, impact);
+    ring(peg.x, peg.y, 24, ball.boost > 1 || ball.isFree ? COLOR.gold : COLOR.cream, 2, 0.24);
+    if (impact > 210) burst(peg.x, peg.y, 2, [COLOR.cream, RISK_COLOR[ball.risk]], 170);
+    return;
+  }
+  if (kind === 'bumper') {
+    play.bumper();
+    shake(2.5);
+    ring(peg.x, peg.y, 58, COLOR.tomato, 5);
+    burst(peg.x, peg.y, 8, [COLOR.tomato, COLOR.gold], 300);
+    return;
+  }
+  if (kind === 'gold') {
+    play.gold();
+    shake(4);
+    pop(peg.x, peg.y - 14, 'PAYS ' + ball.boost + '×', COLOR.gold, 30);
+    ring(peg.x, peg.y, 95, COLOR.gold, 6, 0.5);
+    burst(peg.x, peg.y, 20, [COLOR.gold, COLOR.cream], 380);
+    return;
+  }
+  play.split();
+  pop(peg.x, peg.y - 14, 'SPLIT!', COLOR.mint, 30);
+  ring(peg.x, peg.y, 95, COLOR.mint, 6, 0.5);
+  burst(peg.x, peg.y, 18, [COLOR.mint, COLOR.cream], 340);
+}
+
+function onLand(ball, slot, multiplier, pay) {
+  const x = SLOT_X + (slot + 0.5) * G, isEdge = slot === 0 || slot === SLOTS - 1, wasFocus = game.focus === ball;
+  game.bank += pay;
+  if (game.storm) game.storm.won += ball.isFree ? pay : 0;
+  if (pay > game.best) { game.best = pay; $('best').textContent = whole(pay); }
+  slotState[slot].press = 1;
+  slotState[slot].glow = Math.min(1, 0.3 + multiplier / 6);
+  noteRecent(multiplier);
+  if (wasFocus) endFocus();
+  if (isEdge) { celebrateJackpot(x, multiplier, pay); return; }
+  if (wasFocus) { pop(ball.x, LAST_Y - 50, 'SO CLOSE', COLOR.cream, 36, 1.2); if (multiplier < 10) play.miss(); }
+  if (multiplier < 1) { game.streak = 0; play.dud(); popSlot(slot, x, pay, '#93b3a5'); return; }
+  countStreak(ball, x);
+  popSlot(slot, x, pay, multiplier >= 4 ? COLOR.gold : COLOR.cream);
+  flyCoins(x, clamp(Math.round(multiplier * 1.5), 1, 14));
+  ring(x, LAST_Y + 34, 40 + Math.min(110, multiplier * 9), slotColor(multiplier), 4);
+  burst(x, LAST_Y + 16, clamp(4 + multiplier * 3, 4, 40), [COLOR.gold, COLOR.cream, slotColor(multiplier)], 260 + Math.min(300, multiplier * 25));
+  if (multiplier < 10) { play.win(multiplier); shake(Math.min(5, multiplier)); return; }
+  play.big();
+  shake(11);
+  view.flash = 0.35;
+  game.freeze = isCalm ? 0 : 0.07;
+  coinFountain(x, 34);
+  banner(multiplier >= 25 ? 'Monster hit' : 'Big hit', pay, COLOR.gold, 1.7);
+}
+
+function celebrateJackpot(x, multiplier, pay) {
+  game.streak++;
+  play.jackpot();
+  shake(22);
+  view.flash = 0.75;
+  game.freeze = isCalm ? 0 : 0.16;
+  game.heatWave = 3.5;
+  banner('Jackpot ' + times(multiplier), pay, COLOR.gold, 3.8);
+  coinFountain(x, 120);
+  flyCoins(x, 26);
+  confetti(isCalm ? 40 : 170);
+  [90, 170, 280].forEach((size, i) => ring(x, LAST_Y + 20, size, [COLOR.cream, COLOR.gold, COLOR.tomato][i], 9, 0.5 + i * 0.18));
+  machine.pegs.forEach(peg => later(Math.hypot(peg.x - x, peg.y - LAST_Y) / 900, () => { peg.heat = 1.6; }));
+  for (let i = 0; i < 7; i++) later(0.5 + i * 0.36, firework);
+  if (navigator.vibrate) navigator.vibrate([60, 40, 140]);
+}
+function popSlot(slot, x, pay, color) {
+  const state = slotState[slot];
+  if (state.pop && state.pop.age < 0.35) {
+    state.pop.pay += pay; state.pop.text = '+' + whole(state.pop.pay); state.pop.color = color; state.pop.age = 0.08;
+    return;
+  }
+  state.pop = pop(x, LAST_Y - 4, '+' + whole(pay), color, 22);
+  state.pop.pay = pay;
+}
+function countStreak(ball, x) {
+  game.streak++;
+  if (game.streak < 3) return;
+  if (!ball.isFree) machine.charge += ball.bet * 5;
+  pop(x, LAST_Y - 40, game.streak + ' IN A ROW', COLOR.mint, 20 + Math.min(14, game.streak * 2));
+}
+function noteRecent(multiplier) {
+  const item = document.createElement('li');
+  item.textContent = times(multiplier);
+  item.style.background = multiplier < 1 ? '#5d877b' : slotColor(multiplier);
+  $('recent').prepend(item);
+  if ($('recent').children.length > 10) $('recent').lastChild.remove();
+}
+
+function fire() {
+  if (!$('bust').hidden || machine.balls.length >= MAX_BALLS) return;
+  if (game.storm && game.storm.left > 0) return;
+  while (game.bet > game.bank && game.bet > BETS[0]) {
+    setBet(-1);
+    pop(CX, 300, 'BET LOWERED', COLOR.cream, 28, 1.2);
+  }
+  if (game.bet > game.bank) return;
+  game.bank -= game.bet;
+  game.hasPlayed = true;
+  launch(false);
+}
+function launch(isFree) {
+  machine.drop(clamp(game.aim + between(-3, 3), CX - AIM_MAX, CX + AIM_MAX), game.bet, game.risk, isFree);
+  game.recoil = 1;
+  play.drop();
+  burst(game.aim, 48, 3, [COLOR.cream], 110);
+}
+const feverFill = () => clamp(machine.charge / (FEVER_HITS * game.bet), 0, 1);
+function startFever() {
+  machine.charge = 0;
+  game.storm = { left: STORM_BALLS, wait: 1.05, won: 0 };
+  play.fever();
+  shake(9);
+  view.flash = 0.4;
+  banner('Fever', 0, COLOR.tomato, 1.5);
+  fx.banner.note = STORM_BALLS + ' free drops, all pay ' + STORM_PAY + '×. Aim them!';
+  machine.pegs.forEach(peg => later((peg.y - TOP_Y) / 900 + 0.5, () => { peg.heat = 1.5; }));
+  renderControls();
+}
+function runStorm(dt) {
+  const storm = game.storm;
+  if (!storm) { if (feverFill() >= 1) startFever(); return; }
+  storm.wait -= dt;
+  if (storm.left > 0 && storm.wait <= 0 && machine.balls.length < MAX_BALLS) {
+    storm.left--;
+    storm.wait = 0.17;
+    launch(true);
+    if (!storm.left) renderControls();
+  }
+  if (storm.left > 0 || machine.balls.some(ball => ball.isFree)) return;
+  game.storm = null;
+  if (!fx.banner) banner('Fever paid', storm.won, COLOR.gold, 1.8);
+}
+
+function endFocus() { game.focus = null; game.focusRest = 1.2; }
+function watchForDrama(dt) {
+  game.focusRest = Math.max(0, game.focusRest - dt);
+  const edgeGap = ball => Math.min(Math.abs(ball.x - SLOT_X - G / 2), Math.abs(ball.x - SLOT_X - (SLOTS - 0.5) * G));
+  if (game.focus && edgeGap(game.focus) > 2.5 * G) endFocus();
+  if (!game.focus && !game.focusRest)
+    game.focus = machine.balls.find(ball => ball.y > TOP_Y + 8.4 * ROW_H && ball.y < LAST_Y - 8 && edgeGap(ball) < 1.45 * G) || null;
+  if (!game.focus) return;
+  game.heartbeat -= dt;
+  if (game.heartbeat > 0) return;
+  game.heartbeat = 0.42;
+  play.heart(clamp((game.focus.y - TOP_Y) / (LAST_Y - TOP_Y), 0, 1));
+}
+
+function checkBust() {
+  if (game.bank >= BETS[0] || machine.balls.length || game.storm || !$('bust').hidden) return;
+  $('bust').hidden = false;
+  game.isHolding = false;
+  $('drop').classList.remove('held');
+  game.bustShownAt = performance.now();
+  $('refill').focus({ preventScroll: true });
+  play.bust();
+}
+function refill() {
+  if (performance.now() - game.bustShownAt < 350) return;
+  $('bust').hidden = true;
+  game.bank = REFILL;
+  $('refill').blur();
+  flyCoins(CX, 18);
+  play.big();
+  save();
+}
+
+/* ---------- controls ---------- */
+function setBet(direction) {
+  if (game.storm && game.storm.left > 0) return;
+  const next = BETS[clamp(BETS.indexOf(game.bet) + direction, 0, BETS.length - 1)];
+  if (direction > 0 && next > game.bank) return;
+  game.bet = next;
+  play.tick();
+  renderControls();
+}
+function setRisk(risk) {
+  if (game.storm && game.storm.left > 0) return;
+  game.risk = risk;
+  slotState.forEach((state, i) => later(Math.abs(i - (SLOTS - 1) / 2) * 0.03, () => { state.press = 0.8; state.glow = 0.7; }));
+  play.tick();
+  renderControls();
+}
+function toggleSound() {
+  sound.isOn = !sound.isOn;
+  wakeSound();
+  if (sound.out) sound.out.gain.value = sound.isOn ? 0.75 : 0;
+  play.tick();
+  renderControls();
+}
+function renderControls() {
+  const isLocked = Boolean(game.storm && game.storm.left > 0), index = BETS.indexOf(game.bet);
+  $('bet').textContent = whole(game.bet);
+  $('best').textContent = whole(game.best);
+  $('betDown').disabled = isLocked || index === 0;
+  $('sound').setAttribute('aria-pressed', sound.isOn);
+  document.querySelectorAll('[data-risk]').forEach(button => {
+    button.setAttribute('aria-pressed', button.dataset.risk === game.risk);
+    button.disabled = isLocked;
+  });
+  save();
+}
+function renderHud(dt) {
+  const gap = game.bank - game.shownBank;
+  game.shownBank = Math.abs(gap) < 1 ? game.bank : game.shownBank + gap * Math.min(1, dt * 9);
+  const text = whole(game.shownBank);
+  if ($('bank').textContent !== text) $('bank').textContent = text;
+  const isStorming = Boolean(game.storm), fill = isStorming ? Math.max(0.02, game.storm.left / STORM_BALLS) : feverFill();
+  $('meter').firstElementChild.style.transform = 'scaleX(' + fill.toFixed(3) + ')';
+  $('meter').setAttribute('aria-valuenow', Math.round(fill * 100));
+  $('fever').classList.toggle('hot', isStorming);
+  const index = BETS.indexOf(game.bet), isLocked = isStorming && game.storm.left > 0;
+  $('betUp').disabled = isLocked || index === BETS.length - 1 || BETS[index + 1] > game.bank;
+}
+function save() {
+  const inFlight = machine.balls.reduce((sum, ball) => sum + (ball.isFree ? 0 : ball.bet), 0);
+  const { best, bet, risk } = game;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ bank: game.bank + inFlight, best, bet, risk, isSoundOn: sound.isOn })); }
+  catch (error) { if (!save.hasWarned) console.warn('Progress will not be kept', error); save.hasWarned = true; }
+}
+function restore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+    if (saved.bank >= BETS[0]) game.bank = game.shownBank = Math.round(saved.bank);
+    if (saved.best > 0) game.best = saved.best;
+    if (BETS.includes(saved.bet) && saved.bet <= game.bank) game.bet = saved.bet;
+    if (Object.hasOwn(PAYS, saved.risk)) game.risk = saved.risk;
+    sound.isOn = saved.isSoundOn !== false;
+  } catch (error) { console.warn('Starting fresh', error); }
+}
+function aimAt(event) {
+  const box = canvas.getBoundingClientRect();
+  game.aim = clamp((event.clientX - box.left - view.x) / view.scale, CX - AIM_MAX, CX + AIM_MAX);
+}
+function hold() { wakeSound(); if (game.isHolding) return; game.isHolding = true; game.fireWait = 0.26; fire(); }
+function release() { game.isHolding = false; $('drop').classList.remove('held'); }
+
+field.addEventListener('pointermove', aimAt);
+field.addEventListener('pointerdown', event => {
+  if (event.target.closest('#bust') || event.button) return;
+  field.setPointerCapture(event.pointerId);
+  aimAt(event);
+  hold();
+});
+$('drop').addEventListener('pointerdown', event => { if (event.button) return; $('drop').classList.add('held'); hold(); });
+$('drop').addEventListener('click', event => { if (event.detail === 0) { wakeSound(); fire(); } });
+['pointerup', 'pointercancel', 'blur'].forEach(name => window.addEventListener(name, release));
+document.addEventListener('visibilitychange', release);
+document.addEventListener('contextmenu', event => event.preventDefault());
+document.addEventListener('click', event => {
+  wakeSound();
+  const button = event.target.closest('button');
+  if (button && event.detail > 0) button.blur();
+});
+$('betDown').addEventListener('click', () => setBet(-1));
+$('betUp').addEventListener('click', () => setBet(1));
+$('sound').addEventListener('click', toggleSound);
+$('refill').addEventListener('click', refill);
+document.querySelectorAll('[data-risk]').forEach(button => button.addEventListener('click', () => setRisk(button.dataset.risk)));
+const KEYS = {
+  ArrowUp: () => setBet(1), ArrowDown: () => setBet(-1), Digit1: () => setRisk('low'), Digit2: () => setRisk('medium'), Digit3: () => setRisk('high'), KeyM: toggleSound,
+};
+const AIM_KEYS = { ArrowLeft: -1, ArrowRight: 1 };
+document.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  wakeSound();
+  if (AIM_KEYS[event.code]) { game.keyAim = AIM_KEYS[event.code]; event.preventDefault(); return; }
+  if (event.code === 'Space') {
+    if (document.activeElement.matches('button:focus-visible') || !$('bust').hidden) return;
+    event.preventDefault();
+    if (!event.repeat) hold();
+    return;
+  }
+  if (!KEYS[event.code] || event.repeat) return;
+  event.preventDefault();
+  KEYS[event.code]();
+});
+document.addEventListener('keyup', event => {
+  if (AIM_KEYS[event.code] === game.keyAim) game.keyAim = 0;
+  if (event.code === 'Space') release();
+});
+window.addEventListener('pagehide', save);
+
+/* ---------- drawing ---------- */
+function sprite(size, paint) {
+  const surface = document.createElement('canvas');
+  surface.width = surface.height = size;
+  const pen = surface.getContext('2d');
+  pen.translate(size / 2, size / 2);
+  paint(pen, size / 2);
+  return surface;
+}
+function glowSprite(rgb) {
+  return sprite(128, (pen, half) => {
+    const fade = pen.createRadialGradient(0, 0, 0, 0, 0, half);
+    fade.addColorStop(0, `rgba(${rgb},.9)`); fade.addColorStop(0.3, `rgba(${rgb},.32)`); fade.addColorStop(1, `rgba(${rgb},0)`);
+    pen.fillStyle = fade;
+    pen.fillRect(-half, -half, half * 2, half * 2);
+  });
+}
+function chipSprite(color, edge) {
+  return sprite(96, pen => {
+    const disc = (r, fill) => { pen.beginPath(); pen.arc(0, 0, r, 0, TAU); pen.fillStyle = fill; pen.fill(); };
+    disc(47, COLOR.ink); disc(43, color);
+    pen.fillStyle = edge;
+    for (let i = 0; i < 6; i++) { pen.save(); pen.rotate(i * TAU / 6); pen.fillRect(27, -8, 15, 16); pen.restore(); }
+    disc(28, COLOR.ink); disc(25, edge); disc(18, color);
+  });
+}
+const GLOW = { cream: glowSprite('255,240,204'), gold: glowSprite('255,183,43'), tomato: glowSprite('255,74,46'), mint: glowSprite('82,220,180') };
+const CHIP = { low: chipSprite(COLOR.mint, COLOR.cream), medium: chipSprite(COLOR.gold, '#7a2a10'), high: chipSprite(COLOR.tomato, COLOR.cream), free: chipSprite(COLOR.cream, COLOR.tomato) };
+const RISK_GLOW = { low: GLOW.mint, medium: GLOW.gold, high: GLOW.tomato };
+function slotColor(multiplier) {
+  const bands = [[25, COLOR.tomato], [5, COLOR.orange], [2, COLOR.gold], [1, COLOR.mint], [0.5, '#2f7a6b'], [0, '#1b5449']];
+  return bands.find(([from]) => multiplier >= from)[1];
+}
+function toScreen(x, y) {
+  return { x: view.x + (CX + (x - view.focusX) * view.zoom + (view.focusX - CX)) * view.scale, y: view.y + (view.focusY + (y - view.focusY) * view.zoom) * view.scale };
+}
+function resize() {
+  const box = field.getBoundingClientRect();
+  view.width = innerWidth; view.height = innerHeight;
+  view.dpr = Math.min(2, devicePixelRatio || 1);
+  canvas.width = Math.round(view.width * view.dpr);
+  canvas.height = Math.round(view.height * view.dpr);
+  view.scale = Math.min(box.width / WORLD_W, box.height / WORLD_H);
+  view.x = box.left + (box.width - WORLD_W * view.scale) / 2;
+  view.y = box.top + (box.height - WORLD_H * view.scale) / 2;
+}
+function glow(image, x, y, radius, alpha) {
+  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.drawImage(image, x - radius, y - radius, radius * 2, radius * 2);
+}
+function disc(x, y, radius, color) { ctx.beginPath(); ctx.arc(x, y, Math.max(0, radius), 0, TAU); ctx.fillStyle = color; ctx.fill(); }
+function letters(text, x, y, size, color, outline = size * 0.2) {
+  ctx.font = '400 ' + size + 'px ' + DISPLAY;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  if (outline) { ctx.strokeStyle = COLOR.ink; ctx.lineWidth = outline; ctx.strokeText(text, x, y + outline * 0.2); }
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+const isHot = () => Boolean(game.storm) || game.heatWave > 0;
+
+function drawBackdrop() {
+  const { width, height } = view, center = { x: view.x + CX * view.scale, y: view.y + 250 * view.scale }, reach = Math.hypot(width, height);
+  const wash = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, reach * 0.62);
+  wash.addColorStop(0, isHot() ? '#6d1f0f' : '#11564a');
+  wash.addColorStop(1, isHot() ? '#1d0905' : COLOR.ink);
+  ctx.fillStyle = wash;
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = isHot() ? 'rgba(255,183,43,.13)' : 'rgba(82,220,180,.045)';
+  const turn = isCalm ? 0 : game.time * (isHot() ? 0.35 : 0.03);
+  ctx.beginPath();
+  for (let i = 0; i < 18; i++) {
+    const angle = turn + i * TAU / 18;
+    ctx.moveTo(center.x, center.y);
+    ctx.lineTo(center.x + Math.cos(angle) * reach, center.y + Math.sin(angle) * reach);
+    ctx.lineTo(center.x + Math.cos(angle + TAU / 36) * reach, center.y + Math.sin(angle + TAU / 36) * reach);
+  }
+  ctx.fill();
+}
+function drawBoard() {
+  const topHalf = 2 * G + 6, bottomHalf = 7.5 * G + 6;
+  ctx.beginPath();
+  ctx.moveTo(CX - topHalf, 22); ctx.lineTo(CX + topHalf, 22); ctx.lineTo(CX + topHalf, TOP_Y - 6); ctx.lineTo(CX + bottomHalf, LAST_Y); ctx.lineTo(CX + bottomHalf, WORLD_H - 14);
+  ctx.lineTo(CX - bottomHalf, WORLD_H - 14); ctx.lineTo(CX - bottomHalf, LAST_Y); ctx.lineTo(CX - topHalf, TOP_Y - 6); ctx.closePath();
+  ctx.fillStyle = isHot() ? 'rgba(38,8,4,.72)' : 'rgba(3,24,20,.72)';
+  ctx.fill();
+  ctx.strokeStyle = '#7e2413'; ctx.lineWidth = 9; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.strokeStyle = COLOR.tomato; ctx.lineWidth = 5; ctx.stroke();
+  const pace = isHot() ? 16 : 5;
+  for (const side of [-1, 1]) for (let i = 0; i < 23; i++) {
+    const along = i / 22, x = CX + side * (topHalf + (bottomHalf - topHalf) * along), y = TOP_Y - 6 + (LAST_Y - TOP_Y + 6) * along;
+    const isLit = (Math.floor(game.time * pace) + 220 - i) % 4 === 0;
+    disc(x, y, 3.4, isLit ? '#fff6dc' : '#a8480f');
+    if (!isLit) continue;
+    ctx.globalCompositeOperation = 'lighter';
+    glow(GLOW.gold, x, y, 17, 0.75);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+}
+function drawSlots() {
+  const size = clamp(10.5 / view.scale, 21, 25);
+  slotState.forEach((state, slot) => {
+    const base = payAt(game.risk, slot), isEdge = slot === 0 || slot === SLOTS - 1, x = SLOT_X + slot * G, drop = state.press * 11, y = LAST_Y + 24 + drop;
+    const pulse = isEdge ? 0.5 + 0.5 * Math.sin(game.time * 5) : 0, color = isEdge ? COLOR.tomato : slotColor(base);
+    ctx.fillStyle = 'rgba(0,0,0,.5)';
+    ctx.beginPath(); ctx.roundRect(x + 3, LAST_Y + 32, G - 6, 42, 7); ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.roundRect(x + 3, y, G - 6, 40, 7); ctx.fill();
+    if (isEdge) { ctx.strokeStyle = COLOR.gold; ctx.lineWidth = 2 + pulse * 2; ctx.stroke(); }
+    if (state.glow > 0.02) { ctx.globalAlpha = state.glow * 0.7; ctx.fillStyle = '#fff6dc'; ctx.fill(); ctx.globalAlpha = 1; }
+    letters(times(base), x + G / 2, y + 21, size, base >= 1 && !isEdge ? COLOR.ink : COLOR.cream, 0);
+    if (!isEdge && state.glow < 0.05) return;
+    ctx.globalCompositeOperation = 'lighter';
+    glow(isEdge ? GLOW.gold : GLOW.cream, x + G / 2, y + 14, 46 + state.glow * 60, isEdge ? 0.12 + pulse * 0.2 + state.glow * 0.6 : state.glow * 0.6);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  });
+}
+function drawPegs() {
+  for (const peg of machine.pegs) {
+    const heat = Math.min(1, peg.heat), swell = 1 + heat * 0.45;
+    if (peg.kind === 'bumper') { disc(peg.x, peg.y, peg.r * swell, '#7e2413'); disc(peg.x, peg.y, (peg.r - 2) * swell, COLOR.tomato); disc(peg.x, peg.y, 7 * swell, COLOR.cream); disc(peg.x, peg.y, 4 * swell, heat > 0.3 ? COLOR.gold : COLOR.tomato); }
+    if (peg.kind === 'peg') { disc(peg.x, peg.y + 2.5, peg.r, 'rgba(0,0,0,.45)'); disc(peg.x, peg.y, peg.r * swell, heat > 0.15 || isHot() ? COLOR.gold : '#d8c69a'); disc(peg.x - 1.5, peg.y - 2, peg.r * 0.42 * swell, '#fffaf0'); }
+    if (peg.kind === 'gold' || peg.kind === 'split') drawPowerPeg(peg);
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  for (const peg of machine.pegs) if (peg.heat > 0.03) glow(peg.kind === 'bumper' ? GLOW.tomato : GLOW.cream, peg.x, peg.y, 34 + peg.r * 1.5, peg.heat * 0.8);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+}
+function drawPowerPeg(peg) {
+  const isGold = peg.kind === 'gold', pulse = 0.5 + 0.5 * Math.sin(game.time * 6 + peg.x);
+  ctx.globalCompositeOperation = 'lighter';
+  glow(isGold ? GLOW.gold : GLOW.mint, peg.x, peg.y, 34 + pulse * 10, 0.75);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  disc(peg.x, peg.y, peg.r + 1.5, COLOR.ink);
+  disc(peg.x, peg.y, peg.r, isGold ? COLOR.gold : COLOR.mint);
+  if (isGold) { letters('2×', peg.x, peg.y + 1, 14, COLOR.ink, 0); return; }
+  disc(peg.x - 4, peg.y, 3, COLOR.ink); disc(peg.x + 4, peg.y, 3, COLOR.ink);
+}
+function drawBalls(blend) {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const ball of machine.balls) {
+    const image = ball.boost > 1 || ball.isFree ? GLOW.gold : RISK_GLOW[ball.risk];
+    ball.trail.forEach((spot, i) => glow(image, spot.x, spot.y, 7 + i * 1.3, i / ball.trail.length * 0.5));
+    glow(image, ball.x, ball.y, 26 + ball.boost * 6, 0.35 + (ball.boost - 1) * 0.2);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  for (const ball of machine.balls) {
+    const x = ball.px + (ball.x - ball.px) * blend, y = ball.py + (ball.y - ball.py) * blend;
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(ball.angle);
+    ctx.drawImage(ball.isFree ? CHIP.free : CHIP[ball.risk], -BALL_R - 1, -BALL_R - 1, BALL_R * 2 + 2, BALL_R * 2 + 2);
+    ctx.restore();
+    if (ball.boost > 1) letters(ball.boost + '×', x, y - 20, 16, COLOR.gold, 4);
+  }
+}
+function drawHopper() {
+  const x = game.aim, y = 30 - game.recoil * 8;
+  ctx.fillStyle = 'rgba(255,240,204,.16)';
+  for (let i = 0; i < 4; i++) ctx.fillRect(x - 1, 62 + i * 9, 2, 5);
+  ctx.fillStyle = '#04211c';
+  ctx.beginPath(); ctx.roundRect(CX - AIM_MAX - 14, 24, AIM_MAX * 2 + 28, 12, 6); ctx.fill();
+  ctx.fillStyle = COLOR.gold;
+  ctx.beginPath(); ctx.moveTo(x - 23, y - 14); ctx.lineTo(x + 23, y - 14); ctx.lineTo(x + 14, y + 22); ctx.lineTo(x - 14, y + 22); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#a3650a'; ctx.fillRect(x - 14, y + 17, 28, 5);
+  ctx.drawImage(game.storm ? CHIP.free : CHIP[game.risk], x - 9, y - 9, 18, 18);
+  if (game.hasPlayed || !$('bust').hidden) return;
+  const bob = isCalm ? 0 : Math.sin(game.time * 4) * 4;
+  letters('CLICK TO DROP', CX, 296 + bob, 46, COLOR.cream);
+  letters('HOLD TO POUR', CX, 342 + bob, 28, COLOR.gold);
+}
+function drawSparks() {
+  for (const spark of fx.sparks) {
+    const fade = 1 - spark.age / spark.life;
+    ctx.globalAlpha = Math.min(1, fade * 2);
+    if (spark.isCoin) { drawCoin(spark.x, spark.y, spark.size, spark.phase + spark.age * 13); continue; }
+    ctx.fillStyle = spark.color;
+    const size = spark.size * (0.4 + fade * 0.8);
+    ctx.fillRect(spark.x - size / 2, spark.y - size / 2, size, size);
+  }
+  for (const wave of fx.rings) {
+    const along = wave.age / wave.life, ease = 1 - (1 - along) ** 3;
+    ctx.globalAlpha = 1 - along;
+    ctx.strokeStyle = wave.color; ctx.lineWidth = wave.width * (1 - along) + 0.5;
+    ctx.beginPath(); ctx.arc(wave.x, wave.y, 6 + wave.size * ease, 0, TAU); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawCoin(x, y, size, phase) {
+  const width = Math.max(0.14, Math.abs(Math.cos(phase))) * size;
+  ctx.fillStyle = '#a3650a'; ctx.beginPath(); ctx.ellipse(x, y + 1.5, width, size, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = COLOR.gold; ctx.beginPath(); ctx.ellipse(x, y, width, size, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#ffe08a'; ctx.beginPath(); ctx.ellipse(x, y, width * 0.55, size * 0.55, 0, 0, TAU); ctx.fill();
+}
+function drawPops() {
+  for (const note of fx.pops) {
+    const along = note.age / note.life, punch = 1 + Math.max(0, 1 - note.age * 9) * 0.7;
+    ctx.globalAlpha = Math.min(1, (1 - along) * 3);
+    letters(note.text, note.x, note.y - along * 42, Math.max(note.size, 12 / view.scale) * punch, note.color);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawOverlay() {
+  const { width, height } = view;
+  if (view.tension > 0.01 && game.focus) {
+    const at = toScreen(game.focus.x, game.focus.y), shade = ctx.createRadialGradient(at.x, at.y, 70, at.x, at.y, Math.max(width, height) * 0.55);
+    shade.addColorStop(0, 'rgba(4,10,8,0)'); shade.addColorStop(1, `rgba(4,10,8,${0.82 * view.tension})`);
+    ctx.fillStyle = shade; ctx.fillRect(0, 0, width, height);
+  }
+  for (const flyer of fx.flyers) {
+    if (flyer.age < 0) continue;
+    const t = (flyer.age / flyer.life) ** 1.6, lift = Math.sin(t * Math.PI) * flyer.bend;
+    drawCoin(flyer.x0 + (flyer.x1 - flyer.x0) * t, flyer.y0 + (flyer.y1 - flyer.y0) * t + lift, 7, flyer.age * 15);
+  }
+  for (const paper of fx.confetti) {
+    ctx.save();
+    ctx.translate(paper.x, paper.y); ctx.rotate(paper.phase * 0.5); ctx.scale(1, Math.cos(paper.phase));
+    ctx.fillStyle = paper.color; ctx.fillRect(-paper.size / 2, -paper.size / 3, paper.size, paper.size * 0.66);
+    ctx.restore();
+  }
+  drawBanner();
+  if (view.flash < 0.01) return;
+  ctx.fillStyle = `rgba(255,240,204,${view.flash * (isCalm ? 0.15 : 0.5)})`;
+  ctx.fillRect(0, 0, width, height);
+}
+function drawBanner() {
+  const show = fx.banner;
+  if (!show) return;
+  const x = view.x + CX * view.scale, y = view.y + 270 * view.scale, span = WORLD_W * view.scale;
+  const enter = Math.min(1, show.age / 0.28), spring = 1 + Math.sin(enter * Math.PI) * 0.35 - (1 - enter) ** 2;
+  const size = Math.min(span * 0.15, 150), leave = Math.min(1, (show.life - show.age) * 4);
+  ctx.save();
+  ctx.globalAlpha = leave;
+  ctx.translate(x, y); ctx.scale(spring, spring);
+  ctx.rotate(isCalm ? 0 : Math.sin(show.age * 5) * 0.02);
+  ctx.font = '400 ' + size + 'px ' + DISPLAY;
+  const title = show.title.toUpperCase(), fit = Math.min(1, span * 0.86 / ctx.measureText(title).width);
+  letters(title, 0, size * 0.09, size * fit, '#8d2413', size * 0.22);
+  letters(title, 0, 0, size * fit, show.color, 0);
+  if (show.amount) letters('+' + whole(show.amount * Math.min(1, show.age / Math.min(1.4, show.life * 0.5))), 0, size * 0.9, size * 0.7, COLOR.cream);
+  if (show.note) letters(show.note, 0, size * 0.78, Math.max(16, size * 0.24), COLOR.cream);
+  ctx.restore();
+}
+function draw() {
+  const wobble = () => (Math.random() - 0.5) * view.shake;
+  ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+  drawBackdrop();
+  ctx.save();
+  ctx.translate(view.x + wobble() * view.scale, view.y + wobble() * view.scale);
+  ctx.scale(view.scale, view.scale);
+  ctx.translate(view.focusX, view.focusY); ctx.scale(view.zoom, view.zoom); ctx.translate(-view.focusX, -view.focusY);
+  drawBoard(); drawSlots(); drawPegs(); drawHopper(); drawBalls(game.accumulator / STEP); drawSparks(); drawPops();
+  ctx.restore();
+  drawOverlay();
+}
+
+/* ---------- loop ---------- */
+function ageAll(list, dt, move) {
+  for (const item of list) { item.age += dt; if (move) move(item); }
+  return list.filter(item => item.age < item.life);
+}
+function updateEffects(dt, slowDt) {
+  fx.sparks = ageAll(fx.sparks, slowDt, spark => {
+    spark.vy += spark.gravity * slowDt; spark.x += spark.vx * slowDt; spark.y += spark.vy * slowDt;
+    if (!spark.isCoin || spark.y < WORLD_H - 14 || spark.vy < 0) return;
+    spark.vy *= -0.45; spark.y = WORLD_H - 14;
+  });
+  fx.rings = ageAll(fx.rings, slowDt);
+  fx.pops = ageAll(fx.pops, dt);
+  fx.confetti = ageAll(fx.confetti, dt, paper => { paper.x += (paper.vx + Math.sin(paper.phase) * 40) * dt; paper.y += paper.vy * dt; paper.phase += paper.turn * dt; });
+  const flying = fx.flyers.length;
+  fx.flyers = ageAll(fx.flyers, dt);
+  if (fx.flyers.length < flying) { play.clink(); if (!isCalm) $('bank').animate([{ transform: 'scale(1.09)', color: '#ffb72b' }, { transform: 'scale(1)' }], 170); }
+  if (fx.banner && (fx.banner.age += dt) >= fx.banner.life) fx.banner = null;
+  fx.timers.forEach(timer => { timer.left -= dt; });
+  const due = fx.timers.filter(timer => timer.left <= 0);
+  fx.timers = fx.timers.filter(timer => timer.left > 0);
+  due.forEach(timer => timer.run());
+  machine.pegs.forEach(peg => { peg.heat *= Math.exp(-7 * slowDt); });
+  slotState.forEach(state => { state.press *= Math.exp(-11 * dt); state.glow *= Math.exp(-4 * dt); });
+  view.shake *= Math.exp(-7 * dt); view.flash *= Math.exp(-6 * dt); game.recoil *= Math.exp(-16 * dt);
+  game.heatWave = Math.max(0, game.heatWave - dt);
+}
+function updateCamera(dt) {
+  const target = game.focus && !isCalm ? game.focus : null, ease = 1 - Math.exp(-7 * dt);
+  view.tension += ((game.focus ? 1 : 0) - view.tension) * ease;
+  view.zoom += ((target ? 1.42 : 1) - view.zoom) * ease;
+  if (!target) return;
+  view.focusX += (target.x - view.focusX) * ease;
+  view.focusY += (target.y - view.focusY) * ease;
+}
+function updatePlay(dt) {
+  game.aim = clamp(game.aim + game.keyAim * 190 * dt, CX - AIM_MAX, CX + AIM_MAX);
+  runStorm(dt * game.speed);
+  if (!game.isHolding) return;
+  game.fireWait -= dt * game.speed;
+  if (game.fireWait > 0) return;
+  game.fireWait = 0.15;
+  fire();
+}
+function advanceMachine(dt) {
+  game.accumulator += dt;
+  while (game.accumulator >= STEP) { game.accumulator -= STEP; machine.step(); }
+  machine.balls.forEach(ball => { ball.trail.push({ x: ball.x, y: ball.y }); if (ball.trail.length > 9) ball.trail.shift(); });
+}
+let lastFrame = performance.now(), sinceSave = 0;
+function frame(now) {
+  const dt = clamp((now - lastFrame) / 1000, 0, 1 / 30);
+  lastFrame = now;
+  game.time += dt;
+  watchForDrama(dt);
+  game.speed += ((game.focus && !isCalm ? 0.24 : 1) - game.speed) * (1 - Math.exp(-(game.focus ? 12 : 5) * dt));
+  game.freeze = Math.max(0, game.freeze - dt);
+  const slowDt = game.freeze > 0 ? 0 : dt * game.speed;
+  updatePlay(dt);
+  advanceMachine(slowDt);
+  updateEffects(dt, slowDt);
+  updateCamera(dt);
+  checkBust();
+  renderHud(dt);
+  draw();
+  sinceSave += dt;
+  if (sinceSave > 2) { sinceSave = 0; save(); }
+  requestAnimationFrame(frame);
+}
+restore();
+machine.charge = FEVER_HITS * game.bet * 0.5;
+renderControls();
+resize();
+new ResizeObserver(resize).observe(field);
+window.addEventListener('resize', resize);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,1170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pegboard Chimes</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: dark;
+  --board: #10231e;
+  --well: #0a1713;
+  --line: #29453c;
+  --bone: #f1e7cf;
+  --bone-dim: #a9b8a8;
+  --tomato: #f4654a;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--well); color: var(--bone);
+  font: 500 14px/20px ui-rounded, "Avenir Next", "Nunito Sans", "Segoe UI", system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none;
+}
+main { position: relative; flex: 1 1 0; min-height: 0; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+canvas:focus-visible { outline: 2px solid var(--bone); outline-offset: -4px; }
+#hint {
+  position: absolute; left: 16px; right: 16px; bottom: 60px; margin: 0;
+  text-align: center; color: var(--bone); pointer-events: none;
+  text-shadow: 0 1px 3px var(--well), 0 0 10px var(--well); transition: opacity 250ms ease-out;
+}
+#hint.is-hidden { opacity: 0; }
+#start {
+  position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%);
+  height: 52px; padding: 0 26px 0 20px; border: 0; border-radius: 26px;
+  display: flex; align-items: center; gap: 12px;
+  background: var(--bone); color: #17251f; font-size: 17px; font-weight: 650;
+  box-shadow: 0 3px 0 #a8997a, 0 14px 30px rgb(0 0 0 / .5);
+  transition: opacity 200ms ease-out, background-color 120ms ease-out;
+}
+#start:hover { background: #fff8e6; }
+#start:active { transform: translate(-50%, 2px); box-shadow: 0 1px 0 #a8997a, 0 8px 20px rgb(0 0 0 / .5); }
+#start.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+button, select, input { font: inherit; color: inherit; }
+button, select, input[type=range] { cursor: pointer; }
+:is(button, select, input):focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }
+#start:focus-visible { outline-offset: 5px; }
+.bar {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 14px; padding: 8px 14px calc(8px + env(safe-area-inset-bottom));
+  background: var(--well);
+}
+.group { display: flex; align-items: center; gap: 2px; }
+.bar button {
+  height: 40px; min-width: 40px; padding: 0 11px; border: 0; border-radius: 9px;
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  background: transparent; color: var(--bone-dim);
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+.bar button:hover:not(:disabled) { background: #18302a; color: var(--bone); }
+.bar button[aria-pressed=true], .bar button[aria-checked=true] { background: var(--bone); color: #17251f; }
+.bar button:disabled { opacity: .4; cursor: default; }
+svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#sound .waves { display: none; }
+#sound[aria-pressed=true] .waves { display: inline; }
+#sound[aria-pressed=true] .cross { display: none; }
+.field { display: flex; align-items: center; gap: 9px; color: var(--bone-dim); }
+select {
+  height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--board); color: var(--bone);
+}
+input[type=range] { -webkit-appearance: none; appearance: none; width: 104px; height: 40px; margin: 0; background: transparent; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--line); }
+input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -7px; border: 0; border-radius: 50%; background: var(--bone); }
+input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--bone); }
+@media (max-width: 1020px) {
+  .bar { gap: 8px; padding-inline: 10px; }
+  .bar button { padding: 0 9px; }
+  .collapsible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 700px) {
+  .field-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tools .collapsible { display: none; }
+  input[type=range] { width: 84px; }
+  select { width: 128px; }
+}
+@media (max-width: 570px) {
+  .bar { justify-content: center; }
+  .bar button { height: 44px; min-width: 44px; }
+  select, input[type=range] { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main id="stage">
+  <canvas id="board" tabindex="0" role="img" aria-label="Pegboard with falling marbles that play a note on every peg and rail they hit. Press Enter to drop a marble."></canvas>
+  <p id="hint" class="is-hidden" role="status"></p>
+  <button id="start" type="button">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>
+    Play with sound
+  </button>
+</main>
+<div class="bar" role="toolbar" aria-label="Contraption controls">
+  <button id="sound" type="button" aria-pressed="false" aria-label="Sound" title="Sound (M)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z"/><path class="waves" d="M15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/><path class="cross" d="M16 9.500l5 5M21 9.500l-5 5"/></svg>
+    <span class="collapsible">Sound</span>
+  </button>
+  <div class="group tools" role="radiogroup" aria-label="Tool">
+    <button type="button" role="radio" data-tool="peg" aria-label="Peg" title="Peg (1)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.500"/></svg><span class="collapsible">Peg</span></button>
+    <button type="button" role="radio" data-tool="rail" aria-label="Rail" title="Rail (2)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.500 8.500l17 7M4.600 5.800l-2.200 5.400M10.200 8.100L8 13.500M16 10.400l-2.200 5.400M21.600 12.800l-2.200 5.400"/></svg><span class="collapsible">Rail</span></button>
+    <button type="button" role="radio" data-tool="drop" aria-label="Drop" title="Drop (3)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="16" r="4.500"/><path d="M12 3v4.500M7.500 4.500V8M16.500 4.500V8"/></svg><span class="collapsible">Drop</span></button>
+    <button type="button" role="radio" data-tool="erase" aria-label="Erase" title="Erase (4)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19l-5-5 9.500-9.500 6 6L11 19zM8.500 9.500l6 6M11 19h9"/></svg><span class="collapsible">Erase</span></button>
+  </div>
+  <label class="field"><span class="field-name">Scale</span>
+    <select id="scale" aria-label="Scale"></select>
+  </label>
+  <label class="field"><span class="field-name">Tempo</span>
+    <input id="tempo" type="range" min="20" max="200" step="5" value="75" aria-label="Tempo, marbles per minute">
+  </label>
+  <div class="group">
+    <button id="undo" type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a5.500 5.500 0 0 1 0 11h-3"/></svg></button>
+    <button id="clear" type="button">Clear</button>
+    <button id="reset" type="button">Reset</button>
+  </div>
+</div>
+<script>
+(() => {
+'use strict';
+
+const TAU = Math.PI * 2;
+const STEP_S = 1 / 240;
+const GRAVITY = 560;
+const WORLD_AREA = 820000;
+const MARBLE_RADIUS = 8.5;
+const MAX_MARBLES = 110;
+const RAIL_HALF_THICKNESS = 7;
+const KEY_LENGTH = 42;
+const MIN_RAIL_LENGTH = 34;
+const SILENT_SPEED = 38;
+const HOLE_SPACING = 27;
+const PEG_RADIUS_LOW = 31;
+const PEG_RADIUS_HIGH = 11;
+const LOWEST_MIDI = 50;
+const PEG_MIDI_SPAN = 38;
+const ROLL_HEIGHT = 48;
+const ROLL_SPEED = 74;
+const TRAIL_LENGTH = 30;
+const MAX_VOICES = 44;
+const MAX_UNDO = 60;
+const DROP_DRIFTS = [0, 26, -18, 9];
+
+const SCALES = {
+  pentatonic: { name: 'Pentatonic', steps: [0, 2, 4, 7, 9] },
+  minor: { name: 'Minor pentatonic', steps: [0, 3, 5, 7, 10] },
+  lydian: { name: 'Lydian', steps: [0, 2, 4, 6, 7, 9, 11] },
+  dorian: { name: 'Dorian', steps: [0, 2, 3, 5, 7, 9, 10] },
+  hirajoshi: { name: 'Hirajōshi', steps: [0, 2, 3, 7, 8] },
+};
+const NOTE_NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'B♭', 'B'];
+const PALETTE = [[244, 101, 74], [246, 166, 60], [242, 215, 120], [150, 208, 106], [84, 205, 172], [104, 178, 236], [240, 138, 172]];
+const INKS = PALETTE.map(([r, g, b]) => `rgb(${r * .78 | 0},${g * .62 | 0},${b * .66 | 0})`);
+const COLOR_BY_SEMITONE = [0, 0, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+const HINTS = {
+  peg: 'Click to place a peg. Keep holding and drag up or down to tune it.',
+  rail: 'Drag to draw a rail. Every key along it is one note.',
+  drop: 'Click to drop a marble. Hold and move to pour.',
+  erase: 'Click or swipe over pegs and rails to remove them.',
+};
+
+/* Positions are fractions of the board, so one seed fits any viewport. Peg: [x, y, pitch]. */
+const WIDE_SEED = {
+  emitters: [[.175, .07], [.5, .06], [.825, .07]],
+  rails: [
+    [.07, .27, .275, .375], [.93, .25, .735, .36],
+    [.475, .565, .285, .655], [.545, .60, .72, .68],
+    [.045, .69, .185, .80], [.955, .70, .83, .79],
+  ],
+  pegs: [
+    [.5, .215, .92], [.452, .315, .78], [.548, .315, .85], [.402, .425, .56], [.5, .425, .66], [.598, .425, .72],
+    [.335, .50, .42], [.665, .505, .50],
+    [.115, .515, .34], [.2, .555, .60], [.885, .50, .46], [.80, .57, .74],
+    [.245, .80, .12], [.36, .815, .30], [.44, .74, .48], [.5, .87, 0], [.60, .80, .22], [.68, .86, .40], [.775, .895, .06],
+    [.315, .20, .70], [.685, .19, .96], [.035, .50, .80], [.965, .49, .88], [.13, .925, .52], [.90, .93, .64],
+  ],
+};
+const TALL_SEED = {
+  emitters: [[.27, .05], [.74, .05]],
+  rails: [
+    [.07, .20, .44, .265], [.94, .335, .56, .40],
+    [.06, .50, .40, .56], [.94, .64, .60, .70], [.10, .78, .42, .83],
+  ],
+  pegs: [
+    [.74, .15, .92], [.60, .205, .78], [.87, .215, .85], [.72, .27, .66],
+    [.52, .325, .50], [.17, .345, .72], [.33, .40, .58], [.12, .43, .84],
+    [.52, .47, .38], [.70, .49, .62], [.87, .515, .74], [.60, .575, .30],
+    [.42, .645, .46], [.20, .655, .16], [.10, .72, .55], [.50, .74, .24],
+    [.76, .79, .10], [.57, .86, .34], [.90, .87, .48], [.28, .92, 0], [.74, .93, .20],
+  ],
+};
+
+const element = id => document.getElementById(id);
+const canvas = element('board');
+const pen = canvas.getContext('2d');
+const soundButton = element('sound');
+const startButton = element('start');
+const undoButton = element('undo');
+const tempoInput = element('tempo');
+const scaleSelect = element('scale');
+const hint = element('hint');
+const toolButtons = [...document.querySelectorAll('[data-tool]')];
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+const mix = (from, to, amount) => from + (to - from) * amount;
+const rgba = ([r, g, b], alpha) => `rgba(${r},${g},${b},${alpha})`;
+const blend = (from, to, amount) => from.map((channel, i) => Math.round(mix(channel, to[i], amount)));
+const BOARD_RGB = [22, 42, 36];
+const WHITE = [255, 250, 236];
+
+let pegs = [], rails = [], emitters = [];
+let marbles = [], ripples = [], sparks = [], inkMarks = [];
+let width = 0, height = 0, pixelRatio = 1, unit = 1, worldWidth = 1200, worldHeight = 700;
+let scaleKey = 'pentatonic', tool = 'peg';
+let isSoundOn = false, hasChosenSound = false, isUntouched = true;
+let undoStack = [];
+let simTimeS = 0, nextDropS = .2, dropCount = 0;
+
+/* ---------- pitch ---------- */
+
+function pegMidi(pitch) {
+  const target = LOWEST_MIDI + pitch * PEG_MIDI_SPAN;
+  const { steps } = SCALES[scaleKey];
+  let best = LOWEST_MIDI;
+  for (let octave = 0; octave < 5; octave++) {
+    for (const step of steps) {
+      const midi = LOWEST_MIDI + octave * 12 + step;
+      if (Math.abs(midi - target) < Math.abs(best - target)) best = midi;
+    }
+  }
+  return best;
+}
+
+function keyMidi(degree) {
+  const { steps } = SCALES[scaleKey];
+  const wrapped = degree % (steps.length * 3);
+  return LOWEST_MIDI + 12 * Math.floor(wrapped / steps.length) + steps[wrapped % steps.length];
+}
+
+const colorIndexOf = midi => COLOR_BY_SEMITONE[(midi - LOWEST_MIDI) % 12];
+const noteName = midi => NOTE_NAMES[midi % 12];
+
+function tunePeg(peg) {
+  peg.radius = mix(PEG_RADIUS_LOW, PEG_RADIUS_HIGH, peg.pitch);
+  peg.midi = pegMidi(peg.pitch);
+  peg.color = colorIndexOf(peg.midi);
+}
+
+function tuneRail(rail) {
+  const dx = rail.x2 - rail.x1, dy = rail.y2 - rail.y1;
+  rail.length = Math.max(1, Math.hypot(dx, dy));
+  rail.ux = dx / rail.length;
+  rail.uy = dy / rail.length;
+  const keyCount = Math.max(1, Math.round(rail.length / KEY_LENGTH));
+  const lowestDegree = Math.floor(clamp(Math.min(rail.x1, rail.x2) / worldWidth, 0, 1) * SCALES[scaleKey].steps.length * 1.8);
+  rail.keys = Array.from({ length: keyCount }, (_, i) => {
+    const fromLeft = dx >= 0 ? i : keyCount - 1 - i;
+    const midi = keyMidi(lowestDegree + fromLeft);
+    return { midi, color: colorIndexOf(midi), glow: 0, dip: 0, dipSpeed: 0, lastHitS: -1 };
+  });
+}
+
+/* ---------- contraption ---------- */
+
+function makePeg(x, y, pitch) {
+  const peg = { kind: 'peg', x, y, pitch, glow: 0, dx: 0, dy: 0, vx: 0, vy: 0, lastHitS: -1 };
+  tunePeg(peg);
+  return peg;
+}
+
+function makeRail(x1, y1, x2, y2) {
+  const rail = { kind: 'rail', x1, y1, x2, y2 };
+  tuneRail(rail);
+  return rail;
+}
+
+const makeEmitter = (x, y) => ({ kind: 'emitter', x, y, kick: 0 });
+
+function serializeContraption() {
+  const across = x => x / worldWidth, down = y => y / worldHeight;
+  return {
+    pegs: pegs.map(peg => [across(peg.x), down(peg.y), peg.pitch]),
+    rails: rails.map(rail => [across(rail.x1), down(rail.y1), across(rail.x2), down(rail.y2)]),
+    emitters: emitters.map(emitter => [across(emitter.x), down(emitter.y)]),
+  };
+}
+
+function restoreContraption(saved) {
+  pegs = saved.pegs.map(([x, y, pitch]) => makePeg(x * worldWidth, y * worldHeight, pitch));
+  rails = saved.rails.map(([x1, y1, x2, y2]) => makeRail(x1 * worldWidth, y1 * worldHeight, x2 * worldWidth, y2 * worldHeight));
+  emitters = saved.emitters.map(([x, y]) => makeEmitter(x * worldWidth, y * worldHeight));
+}
+
+const seedForViewport = () => (worldWidth / worldHeight < .95 ? TALL_SEED : WIDE_SEED);
+
+function rememberForUndo(snapshot = serializeContraption()) {
+  undoStack.push(snapshot);
+  if (undoStack.length > MAX_UNDO) undoStack.shift();
+  undoButton.disabled = false;
+  isUntouched = false;
+}
+
+function undo() {
+  if (!undoStack.length || gesture) return;
+  restoreContraption(undoStack.pop());
+  undoButton.disabled = !undoStack.length;
+}
+
+/* ---------- sound ---------- */
+
+let audio = null;
+const VOICES = {
+  bell: { partials: [[1, 1, .78], [1.0022, .28, .62], [2.001, .1, .42], [4, .26, .24], [6.8, .05, .08], [10.2, .045, .045]], thump: .02 },
+  marimba: { partials: [[1, 1, .3], [2, .05, .12], [3.97, .3, .075], [9.4, .11, .022]], thump: .16 },
+};
+
+function renderTone(context, voice, midi) {
+  const rate = context.sampleRate;
+  const frequency = 440 * 2 ** ((midi - 69) / 12);
+  const stretch = clamp(Math.sqrt(420 / frequency), .5, 1.5);
+  const sampleCount = Math.ceil(rate * voice.partials[0][2] * stretch * 5.5);
+  const buffer = context.createBuffer(1, sampleCount, rate);
+  const samples = buffer.getChannelData(0);
+  for (const [ratio, level, decayS] of voice.partials) {
+    if (frequency * ratio > rate * .45) continue;
+    const phaseStep = TAU * frequency * ratio / rate;
+    const fade = Math.exp(-1 / (rate * decayS * stretch));
+    let envelope = level;
+    for (let i = 0; i < sampleCount && envelope > 1e-5; i++, envelope *= fade) samples[i] += envelope * Math.sin(phaseStep * i);
+  }
+  const attackCount = rate * .0016, thumpCount = rate * .012;
+  for (let i = 0; i < thumpCount; i++) {
+    samples[i] = samples[i] * Math.min(1, i / attackCount) + (Math.random() * 2 - 1) * voice.thump * (1 - i / thumpCount) ** 3;
+  }
+  return buffer;
+}
+
+function makeRoom(context) {
+  const rate = context.sampleRate, sampleCount = Math.floor(rate * 2.6);
+  const buffer = context.createBuffer(2, sampleCount, rate);
+  for (let channel = 0; channel < 2; channel++) {
+    const samples = buffer.getChannelData(channel);
+    let smoothed = 0;
+    for (let i = 0; i < sampleCount; i++) {
+      const progress = i / sampleCount;
+      smoothed += (Math.random() * 2 - 1 - smoothed) * mix(.55, .07, Math.sqrt(progress));
+      samples[i] = smoothed * (1 - progress) ** 2 * Math.exp(-progress * 4.2);
+    }
+  }
+  return buffer;
+}
+
+function createAudio() {
+  const Context = window.AudioContext || window.webkitAudioContext;
+  const context = new Context({ latencyHint: 'interactive' });
+  const master = context.createGain(), bus = context.createGain(), send = context.createGain();
+  const room = context.createConvolver(), limiter = context.createDynamicsCompressor();
+  master.gain.value = 0;
+  bus.gain.value = .62;
+  send.gain.value = .5;
+  room.buffer = makeRoom(context);
+  limiter.threshold.value = -15;
+  limiter.ratio.value = 5;
+  limiter.attack.value = .004;
+  limiter.release.value = .2;
+  bus.connect(limiter);
+  bus.connect(send).connect(room).connect(limiter);
+  limiter.connect(master).connect(context.destination);
+  return { context, master, bus, tones: new Map(), activeCount: 0 };
+}
+
+function toneFor(voiceName, midi) {
+  const name = voiceName + midi;
+  if (!audio.tones.has(name)) audio.tones.set(name, renderTone(audio.context, VOICES[voiceName], midi));
+  return audio.tones.get(name);
+}
+
+function warmTones() {
+  const pending = [
+    ...pegs.map(peg => ['bell', peg.midi]),
+    ...rails.flatMap(rail => rail.keys.map(key => ['marimba', key.midi])),
+  ];
+  const warmNext = () => {
+    const next = pending.pop();
+    if (!next) return;
+    toneFor(...next);
+    setTimeout(warmNext, 0);
+  };
+  warmNext();
+}
+
+function playNote(voiceName, midi, strength, x, delayS = 0) {
+  if (!isSoundOn || !audio || audio.context.state !== 'running' || audio.activeCount >= MAX_VOICES) return;
+  const { context } = audio;
+  const source = context.createBufferSource(), tone = context.createBiquadFilter();
+  const level = context.createGain(), pan = context.createStereoPanner();
+  const frequency = 440 * 2 ** ((midi - 69) / 12);
+  source.buffer = toneFor(voiceName, midi);
+  tone.type = 'lowpass';
+  tone.Q.value = .3;
+  tone.frequency.value = Math.min(18000, frequency * 1.8 + 500 + strength ** 1.3 * 11000);
+  level.gain.value = (.05 + .5 * strength ** 1.35) * mix(1.15, .7, clamp((midi - LOWEST_MIDI) / 40, 0, 1));
+  pan.pan.value = clamp(x / worldWidth * 2 - 1, -1, 1) * .85;
+  source.connect(tone).connect(level).connect(pan).connect(audio.bus);
+  audio.activeCount++;
+  source.onended = () => { audio.activeCount--; pan.disconnect(); };
+  source.start(context.currentTime + delayS);
+}
+
+async function setSound(shouldPlay) {
+  hasChosenSound = true;
+  isSoundOn = shouldPlay;
+  soundButton.setAttribute('aria-pressed', String(shouldPlay));
+  startButton.classList.add('is-hidden');
+  if (!shouldPlay) {
+    audio?.master.gain.setTargetAtTime(0, audio.context.currentTime, .04);
+    return;
+  }
+  try {
+    const isFirstStart = !audio;
+    audio ??= createAudio();
+    await audio.context.resume();
+    if (!isSoundOn) return;
+    audio.master.gain.setTargetAtTime(.95, audio.context.currentTime, .05);
+    if (isFirstStart) warmTones();
+  } catch {
+    isSoundOn = false;
+    soundButton.setAttribute('aria-pressed', 'false');
+    showHint('Sound could not start here. The marbles still run; press Sound to try again.', 7000);
+  }
+}
+
+function wakeSoundFromGesture() {
+  if (!hasChosenSound) return void setSound(true);
+  if (isSoundOn && audio && audio.context.state !== 'running') setSound(true);
+}
+
+/* ---------- physics ---------- */
+
+function addMarble(x, y, vx = 0, vy = 0) {
+  if (marbles.length >= MAX_MARBLES) marbles.shift();
+  marbles.push({ x, y, vx, vy, color: WHITE, trail: [], idleS: 0, fade: 1 });
+}
+
+function dropFromEmitter() {
+  if (!emitters.length) return;
+  const emitter = emitters[dropCount % emitters.length];
+  const drift = DROP_DRIFTS[Math.floor(dropCount / emitters.length) % DROP_DRIFTS.length];
+  dropCount++;
+  emitter.kick = 1;
+  addMarble(emitter.x, emitter.y + 16, drift, 30);
+}
+
+function celebrate(x, y, nx, ny, colorIndex, strength) {
+  const color = PALETTE[colorIndex];
+  if (ripples.length < 70) ripples.push({ x, y, color, age: 0, strength });
+  if (reducedMotion.matches) return;
+  const sparkCount = Math.round(strength * 7);
+  for (let i = 0; i < sparkCount && sparks.length < 160; i++) {
+    const angle = Math.atan2(ny, nx) + (Math.random() - .5) * 2.1;
+    const speed = 60 + Math.random() * 240 * strength;
+    sparks.push({ x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, color, age: 0, lifeS: .25 + Math.random() * .35 });
+  }
+}
+
+function strike({ target, marble, voiceName, impactSpeed, x, y, nx, ny, delayS }) {
+  const isRattle = simTimeS - target.lastHitS < .055;
+  if (impactSpeed < SILENT_SPEED || isRattle) return;
+  target.lastHitS = simTimeS;
+  const strength = clamp((impactSpeed - SILENT_SPEED) / 430, .04, 1);
+  target.glow = Math.max(target.glow, .45 + strength * .55);
+  marble.color = PALETTE[target.color];
+  celebrate(x, y, nx, ny, target.color, strength);
+  inkMarks.push({ bornS: simTimeS, midi: target.midi, color: target.color, strength });
+  playNote(voiceName, target.midi, strength, x, delayS);
+}
+
+function bounce(marble, nx, ny, restitution) {
+  const approach = marble.vx * nx + marble.vy * ny;
+  if (approach >= 0) return 0;
+  const rebound = -approach < 26 ? 0 : restitution;
+  marble.vx -= (1 + rebound) * approach * nx;
+  marble.vy -= (1 + rebound) * approach * ny;
+  return -approach;
+}
+
+function collidePeg(marble, peg, delayS) {
+  const dx = marble.x - peg.x, dy = marble.y - peg.y, reach = peg.radius + MARBLE_RADIUS;
+  const distanceSquared = dx * dx + dy * dy;
+  if (distanceSquared >= reach * reach) return;
+  const distance = Math.sqrt(distanceSquared) || .001;
+  const nx = dx / distance, ny = distance > .001 ? dy / distance : -1;
+  marble.x = peg.x + nx * reach;
+  marble.y = peg.y + ny * reach;
+  const impactSpeed = bounce(marble, nx, ny, .7);
+  if (Math.abs(nx) < .06 && ny < 0) marble.vx += peg.x < worldWidth / 2 ? 16 : -16;
+  peg.vx -= nx * impactSpeed * .55;
+  peg.vy -= ny * impactSpeed * .55;
+  strike({ target: peg, marble, voiceName: 'bell', impactSpeed, x: peg.x + nx * peg.radius, y: peg.y + ny * peg.radius, nx, ny, delayS });
+}
+
+function collideRail(marble, rail, delayS) {
+  const along = clamp((marble.x - rail.x1) * rail.ux + (marble.y - rail.y1) * rail.uy, 0, rail.length);
+  const px = rail.x1 + rail.ux * along, py = rail.y1 + rail.uy * along;
+  const dx = marble.x - px, dy = marble.y - py, reach = RAIL_HALF_THICKNESS + MARBLE_RADIUS;
+  const distanceSquared = dx * dx + dy * dy;
+  if (distanceSquared >= reach * reach) return;
+  const distance = Math.sqrt(distanceSquared) || .001;
+  const nx = dx / distance, ny = dy / distance;
+  marble.x = px + nx * reach;
+  marble.y = py + ny * reach;
+  const impactSpeed = bounce(marble, nx, ny, .74);
+  const key = rail.keys[Math.min(rail.keys.length - 1, Math.floor(along / rail.length * rail.keys.length))];
+  key.dipSpeed -= (nx * -rail.uy + ny * rail.ux) * impactSpeed * .5;
+  strike({ target: key, marble, voiceName: 'marimba', impactSpeed, x: px + nx * RAIL_HALF_THICKNESS, y: py + ny * RAIL_HALF_THICKNESS, nx, ny, delayS });
+}
+
+function collideMarbles() {
+  const reach = MARBLE_RADIUS * 2;
+  for (let i = 0; i < marbles.length; i++) {
+    for (let j = i + 1; j < marbles.length; j++) {
+      const a = marbles[i], b = marbles[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const distanceSquared = dx * dx + dy * dy;
+      if (distanceSquared >= reach * reach || distanceSquared === 0) continue;
+      const distance = Math.sqrt(distanceSquared), nx = dx / distance, ny = dy / distance;
+      const push = (reach - distance) / 2;
+      a.x -= nx * push; a.y -= ny * push;
+      b.x += nx * push; b.y += ny * push;
+      const approach = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+      if (approach >= 0) continue;
+      const impulse = approach * .9;
+      a.vx += impulse * nx; a.vy += impulse * ny;
+      b.vx -= impulse * nx; b.vy -= impulse * ny;
+    }
+  }
+}
+
+function moveMarble(marble, delayS) {
+  marble.vy += GRAVITY * STEP_S;
+  marble.vx *= .99985;
+  marble.vy *= .99985;
+  marble.x += marble.vx * STEP_S;
+  marble.y += marble.vy * STEP_S;
+  if (marble.x < MARBLE_RADIUS || marble.x > worldWidth - MARBLE_RADIUS) {
+    marble.x = clamp(marble.x, MARBLE_RADIUS, worldWidth - MARBLE_RADIUS);
+    marble.vx *= -.6;
+  }
+  for (const peg of pegs) collidePeg(marble, peg, delayS);
+  for (const rail of rails) collideRail(marble, rail, delayS);
+  marble.idleS = Math.hypot(marble.vx, marble.vy) < 14 ? marble.idleS + STEP_S : 0;
+  if (marble.idleS > 1.2) marble.fade -= STEP_S * 1.6;
+}
+
+function stepWorld(delayS) {
+  simTimeS += STEP_S;
+  if (simTimeS >= nextDropS) {
+    dropFromEmitter();
+    nextDropS += 60 / Number(tempoInput.value);
+  }
+  for (const marble of marbles) moveMarble(marble, delayS);
+  collideMarbles();
+}
+
+function springBack(frameS) {
+  const settle = Math.exp(-13 * frameS), cool = Math.exp(-4.4 * frameS);
+  const stiffness = 1500 * frameS;
+  const stillness = reducedMotion.matches ? 0 : 1;
+  for (const peg of pegs) {
+    peg.vx = (peg.vx - peg.dx * stiffness) * settle * stillness;
+    peg.vy = (peg.vy - peg.dy * stiffness) * settle * stillness;
+    peg.dx = clamp(peg.dx + peg.vx * frameS, -7, 7);
+    peg.dy = clamp(peg.dy + peg.vy * frameS, -7, 7);
+    peg.glow *= cool;
+  }
+  for (const rail of rails) {
+    for (const key of rail.keys) {
+      key.dipSpeed = (key.dipSpeed - key.dip * stiffness) * settle * stillness;
+      key.dip = clamp(key.dip + key.dipSpeed * frameS, -7, 7);
+      key.glow *= cool;
+    }
+  }
+  for (const emitter of emitters) emitter.kick *= Math.exp(-9 * frameS);
+}
+
+function ageEffects(frameS) {
+  for (const ripple of ripples) ripple.age += frameS / .7;
+  for (const spark of sparks) {
+    spark.age += frameS / spark.lifeS;
+    spark.vy += GRAVITY * .8 * frameS;
+    spark.x += spark.vx * frameS;
+    spark.y += spark.vy * frameS;
+  }
+  for (const marble of marbles) {
+    marble.trail.push(marble.x, marble.y);
+    if (marble.trail.length > TRAIL_LENGTH * 2) marble.trail.splice(0, 2);
+  }
+  ripples = ripples.filter(ripple => ripple.age < 1);
+  sparks = sparks.filter(spark => spark.age < 1);
+  marbles = marbles.filter(marble => marble.y < worldHeight + 60 && marble.fade > 0);
+  const rollSpanS = width / ROLL_SPEED + 1;
+  if (inkMarks.length && simTimeS - inkMarks[0].bornS > rollSpanS) inkMarks = inkMarks.filter(mark => simTimeS - mark.bornS < rollSpanS);
+}
+
+/* ---------- drawing ---------- */
+
+const backdrop = document.createElement('canvas'), rimMask = document.createElement('canvas'), lightMap = document.createElement('canvas');
+const lightPen = lightMap.getContext('2d');
+
+function makeGlow(color) {
+  const sprite = document.createElement('canvas');
+  sprite.width = sprite.height = 128;
+  const spritePen = sprite.getContext('2d');
+  const gradient = spritePen.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gradient.addColorStop(0, rgba(color, 1));
+  gradient.addColorStop(.2, rgba(color, .5));
+  gradient.addColorStop(.5, rgba(color, .14));
+  gradient.addColorStop(1, rgba(color, 0));
+  spritePen.fillStyle = gradient;
+  spritePen.fillRect(0, 0, 128, 128);
+  return sprite;
+}
+const glowByColor = new Map([...PALETTE, WHITE].map(color => [color, makeGlow(color)]));
+
+function drawGlow(target, color, x, y, radius, alpha) {
+  target.globalAlpha = clamp(alpha, 0, 1);
+  target.drawImage(glowByColor.get(color), x - radius, y - radius, radius * 2, radius * 2);
+}
+
+function eachHole(visit) {
+  const columnCount = Math.floor(worldWidth / HOLE_SPACING), rowCount = Math.ceil(worldHeight / HOLE_SPACING);
+  const left = (worldWidth - (columnCount - 1) * HOLE_SPACING) / 2;
+  for (let row = 0; row < rowCount; row++) {
+    for (let column = 0; column < columnCount; column++) visit(left + column * HOLE_SPACING, (row + .5) * HOLE_SPACING);
+  }
+}
+
+function paintBackdrop() {
+  backdrop.width = canvas.width;
+  backdrop.height = canvas.height;
+  const paint = backdrop.getContext('2d');
+  const wash = paint.createRadialGradient(canvas.width * .5, canvas.height * .3, 0, canvas.width * .5, canvas.height * .45, Math.hypot(canvas.width, canvas.height) * .62);
+  wash.addColorStop(0, '#1c3c33');
+  wash.addColorStop(.55, '#142b25');
+  wash.addColorStop(1, '#0a1713');
+  paint.fillStyle = wash;
+  paint.fillRect(0, 0, canvas.width, canvas.height);
+  paint.scale(unit * pixelRatio, unit * pixelRatio);
+  eachHole((x, y) => {
+    paint.fillStyle = 'rgba(190,225,205,.12)';
+    paint.beginPath(); paint.arc(x, y + .9, 2.9, 0, TAU); paint.fill();
+    paint.fillStyle = '#07110e';
+    paint.beginPath(); paint.arc(x, y, 2.6, 0, TAU); paint.fill();
+  });
+
+  rimMask.width = lightMap.width = Math.ceil(width);
+  rimMask.height = lightMap.height = Math.ceil(height);
+  const mask = rimMask.getContext('2d');
+  mask.fillStyle = 'rgba(255,255,255,.2)';
+  mask.fillRect(0, 0, width, height);
+  mask.scale(unit, unit);
+  mask.strokeStyle = '#fff';
+  mask.lineWidth = 1.7;
+  eachHole((x, y) => { mask.beginPath(); mask.arc(x, y, 3.4, 0, TAU); mask.stroke(); });
+}
+
+function drawLightOnBoard() {
+  lightPen.setTransform(1, 0, 0, 1, 0, 0);
+  lightPen.globalCompositeOperation = 'source-over';
+  lightPen.clearRect(0, 0, lightMap.width, lightMap.height);
+  lightPen.setTransform(unit, 0, 0, unit, 0, 0);
+  lightPen.globalCompositeOperation = 'lighter';
+  for (const marble of marbles) drawGlow(lightPen, marble.color, marble.x, marble.y, 105, .8 * marble.fade);
+  for (const peg of pegs) if (peg.glow > .03) drawGlow(lightPen, PALETTE[peg.color], peg.x, peg.y, 80 + peg.radius * 3.4, peg.glow);
+  for (const rail of rails) {
+    rail.keys.forEach((key, i) => {
+      if (key.glow < .03) return;
+      const along = (i + .5) / rail.keys.length * rail.length;
+      drawGlow(lightPen, PALETTE[key.color], rail.x1 + rail.ux * along, rail.y1 + rail.uy * along, 130, key.glow * .9);
+    });
+  }
+  lightPen.setTransform(1, 0, 0, 1, 0, 0);
+  lightPen.globalAlpha = 1;
+  lightPen.globalCompositeOperation = 'destination-in';
+  lightPen.drawImage(rimMask, 0, 0);
+  pen.globalCompositeOperation = 'lighter';
+  pen.globalAlpha = 1;
+  pen.drawImage(lightMap, 0, 0, worldWidth, height / unit);
+  pen.globalCompositeOperation = 'source-over';
+}
+
+function drawPeg(peg, alpha = 1) {
+  const color = PALETTE[peg.color], { radius, glow } = peg;
+  const x = peg.x + peg.dx, y = peg.y + peg.dy;
+  pen.globalAlpha = alpha * .42;
+  pen.fillStyle = '#030806';
+  pen.beginPath(); pen.arc(peg.x + 2, peg.y + 6, radius * 1.05, 0, TAU); pen.fill();
+  pen.globalAlpha = alpha;
+  pen.fillStyle = rgba(blend(blend(color, [20, 24, 20], .62), WHITE, glow * .5), 1);
+  pen.beginPath(); pen.arc(x, y + 1.6, radius, 0, TAU); pen.fill();
+  const face = pen.createRadialGradient(x - radius * .35, y - radius * .45, radius * .1, x, y, radius);
+  const base = blend(blend(color, BOARD_RGB, .2), WHITE, glow * .35);
+  face.addColorStop(0, rgba(blend(base, WHITE, .3 + glow * .5), 1));
+  face.addColorStop(.6, rgba(base, 1));
+  face.addColorStop(1, rgba(blend(base, BOARD_RGB, .35 * (1 - glow)), 1));
+  pen.fillStyle = face;
+  pen.beginPath(); pen.arc(x, y, radius - 1, 0, TAU); pen.fill();
+  pen.strokeStyle = rgba(blend(base, BOARD_RGB, .5), .55);
+  pen.lineWidth = 1.2;
+  pen.beginPath(); pen.arc(x, y, radius * .72, 0, TAU); pen.stroke();
+  if (radius * unit > 11) {
+    pen.fillStyle = 'rgba(16,30,25,.78)';
+    pen.font = `700 ${radius * .72}px ui-rounded, "Avenir Next", "Segoe UI", system-ui, sans-serif`;
+    pen.textAlign = 'center';
+    pen.textBaseline = 'middle';
+    pen.fillText(noteName(peg.midi), x, y + radius * .04);
+  }
+  pen.globalAlpha = 1;
+}
+
+function drawRail(rail, alpha = 1) {
+  const keyLength = rail.length / rail.keys.length, half = RAIL_HALF_THICKNESS;
+  pen.save();
+  pen.translate(rail.x1, rail.y1);
+  pen.rotate(Math.atan2(rail.uy, rail.ux));
+  const flip = rail.ux < 0 ? -1 : 1;
+  pen.lineCap = 'round';
+  pen.globalAlpha = alpha * .4;
+  pen.strokeStyle = '#030806';
+  pen.lineWidth = half * 2;
+  pen.beginPath(); pen.moveTo(2, 7 * flip); pen.lineTo(rail.length, 7 * flip); pen.stroke();
+  pen.globalAlpha = alpha;
+  pen.strokeStyle = '#8d7a4e';
+  pen.lineWidth = 3;
+  pen.beginPath(); pen.moveTo(0, 0); pen.lineTo(rail.length, 0); pen.stroke();
+  rail.keys.forEach((key, i) => {
+    const base = blend(blend(PALETTE[key.color], BOARD_RGB, .3), WHITE, key.glow * .5);
+    const left = i * keyLength + 1.4 - (i === 0 ? half * .6 : 0);
+    const right = (i + 1) * keyLength - 1.4 + (i === rail.keys.length - 1 ? half * .6 : 0);
+    pen.fillStyle = rgba(blend(base, BOARD_RGB, .55 * (1 - key.glow)), 1);
+    pen.beginPath(); pen.roundRect(left, -half + key.dip + 1.6 * flip, right - left, half * 2, 4); pen.fill();
+    pen.fillStyle = rgba(base, 1);
+    pen.beginPath(); pen.roundRect(left, -half + key.dip, right - left, half * 2 - 1, 4); pen.fill();
+    pen.fillStyle = rgba(WHITE, .2 + key.glow * .5);
+    pen.beginPath(); pen.roundRect(left + 4, (flip > 0 ? -half + 2 : half - 4.4) + key.dip, right - left - 8, 1.8, .9); pen.fill();
+  });
+  pen.restore();
+  pen.globalAlpha = 1;
+}
+
+function drawEmitter(emitter) {
+  const { x, y, kick } = emitter;
+  pen.fillStyle = 'rgba(3,8,6,.45)';
+  pen.beginPath(); pen.roundRect(x - 21, y - 14, 46, 34, 9); pen.fill();
+  const brass = pen.createLinearGradient(x - 24, 0, x + 24, 0);
+  brass.addColorStop(0, '#8b713c'); brass.addColorStop(.35, '#f0d999'); brass.addColorStop(.6, '#c5a35c'); brass.addColorStop(1, '#6f582c');
+  pen.fillStyle = brass;
+  pen.beginPath();
+  pen.moveTo(x - 25, y - 19); pen.lineTo(x + 25, y - 19); pen.lineTo(x + 12, y + 3); pen.lineTo(x + 12, y + 14 + kick * 3);
+  pen.lineTo(x - 12, y + 14 + kick * 3); pen.lineTo(x - 12, y + 3); pen.closePath(); pen.fill();
+  pen.fillStyle = '#2b2413';
+  pen.beginPath(); pen.ellipse(x, y - 19, 25, 5.5, 0, 0, TAU); pen.fill();
+  pen.fillStyle = rgba(WHITE, .9);
+  for (const offset of [-11, 1, 12]) { pen.beginPath(); pen.arc(x + offset, y - 20 - (offset === 1 ? 3 : 0), 5.5, 0, TAU); pen.fill(); }
+  pen.strokeStyle = '#f0d999';
+  pen.lineWidth = 2;
+  pen.beginPath(); pen.ellipse(x, y - 19, 25, 5.5, 0, 0, Math.PI); pen.stroke();
+}
+
+function drawMarbles() {
+  pen.globalCompositeOperation = 'lighter';
+  pen.lineCap = 'round';
+  for (const { trail, color, fade } of marbles) {
+    const pointCount = trail.length / 2;
+    pen.strokeStyle = rgba(color, 1);
+    for (let i = 1; i < pointCount; i++) {
+      const progress = i / pointCount;
+      pen.globalAlpha = progress * progress * .38 * fade;
+      pen.lineWidth = MARBLE_RADIUS * 1.7 * progress;
+      pen.beginPath(); pen.moveTo(trail[i * 2 - 2], trail[i * 2 - 1]); pen.lineTo(trail[i * 2], trail[i * 2 + 1]); pen.stroke();
+    }
+  }
+  for (const marble of marbles) drawGlow(pen, marble.color, marble.x, marble.y, 38, .75 * marble.fade);
+  pen.globalCompositeOperation = 'source-over';
+  for (const { x, y, color, fade } of marbles) {
+    pen.globalAlpha = fade;
+    const glass = pen.createRadialGradient(x - 2.6, y - 3, .5, x, y, MARBLE_RADIUS);
+    glass.addColorStop(0, '#ffffff');
+    glass.addColorStop(.45, rgba(blend(color, WHITE, .62), 1));
+    glass.addColorStop(1, rgba(color, 1));
+    pen.fillStyle = glass;
+    pen.beginPath(); pen.arc(x, y, MARBLE_RADIUS, 0, TAU); pen.fill();
+  }
+  pen.globalAlpha = 1;
+}
+
+function drawEffects() {
+  pen.globalCompositeOperation = 'lighter';
+  for (const { x, y, color, age, strength } of ripples) {
+    const spread = 1 - (1 - age) ** 3;
+    pen.globalAlpha = (1 - age) ** 1.6 * (.35 + strength * .6);
+    pen.strokeStyle = rgba(color, 1);
+    pen.lineWidth = .6 + 2.6 * (1 - age);
+    pen.beginPath(); pen.arc(x, y, 6 + spread * (26 + strength * 74), 0, TAU); pen.stroke();
+  }
+  pen.lineWidth = 1.8;
+  for (const { x, y, vx, vy, color, age } of sparks) {
+    pen.globalAlpha = 1 - age;
+    pen.strokeStyle = rgba(blend(color, WHITE, .4), 1);
+    pen.beginPath(); pen.moveTo(x, y); pen.lineTo(x - vx * .022, y - vy * .022); pen.stroke();
+  }
+  pen.globalCompositeOperation = 'source-over';
+  pen.globalAlpha = 1;
+}
+
+function drawPaperRoll() {
+  const top = height - ROLL_HEIGHT, writeX = width - 26;
+  pen.fillStyle = 'rgba(3,8,6,.5)';
+  pen.fillRect(0, top - 5, width, 5);
+  const paper = pen.createLinearGradient(0, top, 0, height);
+  paper.addColorStop(0, '#cdbf9e'); paper.addColorStop(.14, '#efe4c9'); paper.addColorStop(.8, '#e9ddc0'); paper.addColorStop(1, '#b8a986');
+  pen.fillStyle = paper;
+  pen.fillRect(0, top, width, ROLL_HEIGHT);
+  const feed = simTimeS * ROLL_SPEED;
+  pen.fillStyle = '#3a3a2b';
+  for (let x = writeX - feed % 18; x > -4; x -= 18) {
+    pen.beginPath(); pen.arc(x, top + 5, 1.4, 0, TAU); pen.arc(x, height - 5, 1.4, 0, TAU); pen.fill();
+  }
+  for (const { bornS, midi, color, strength } of inkMarks) {
+    const x = writeX - (simTimeS - bornS) * ROLL_SPEED;
+    const y = mix(height - 12, top + 12, clamp((midi - LOWEST_MIDI) / PEG_MIDI_SPAN, 0, 1));
+    pen.globalAlpha = .55 + strength * .45;
+    pen.fillStyle = INKS[color];
+    pen.beginPath(); pen.arc(x, y, 1.8 + strength * 3.6, 0, TAU); pen.fill();
+  }
+  pen.globalAlpha = 1;
+  const rollers = pen.createLinearGradient(writeX, 0, width, 0);
+  rollers.addColorStop(0, '#6f582c'); rollers.addColorStop(.35, '#f0d999'); rollers.addColorStop(.65, '#b08f4c'); rollers.addColorStop(1, '#4f3f20');
+  pen.fillStyle = 'rgba(3,8,6,.25)';
+  pen.fillRect(writeX - 6, top, 6, ROLL_HEIGHT);
+  pen.fillStyle = rollers;
+  pen.fillRect(writeX, top - 4, width - writeX, ROLL_HEIGHT + 4);
+}
+
+function outline(target, color) {
+  if (!target) return;
+  pen.strokeStyle = color;
+  pen.lineWidth = 2;
+  if (target.kind === 'rail') {
+    pen.save();
+    pen.translate(target.x1, target.y1);
+    pen.rotate(Math.atan2(target.uy, target.ux));
+    pen.beginPath(); pen.roundRect(-10, -RAIL_HALF_THICKNESS - 5, target.length + 20, RAIL_HALF_THICKNESS * 2 + 10, 10); pen.stroke();
+    pen.restore();
+    return;
+  }
+  pen.beginPath(); pen.arc(target.x, target.y, (target.radius ?? 27) + 5, 0, TAU); pen.stroke();
+}
+
+function drawToolPreview() {
+  if (gesture?.draftRail) return drawRail(gesture.draftRail, gesture.draftRail.length < MIN_RAIL_LENGTH ? .4 : .9);
+  if (gesture?.tuning) return outline(gesture.tuning, rgba(WHITE, .8));
+  if (gesture || !hover) return;
+  const target = findTarget(hover.x, hover.y, hover.slack);
+  if (tool === 'erase') return outline(target?.kind === 'emitter' ? null : target, '#f4654a');
+  if (target && (tool !== 'drop' || target.kind === 'emitter')) return outline(target, rgba(WHITE, .7));
+  if (tool === 'peg') drawPeg(makePeg(hover.x, hover.y, pitchAt(hover.x)), .4);
+}
+
+function draw() {
+  pen.setTransform(1, 0, 0, 1, 0, 0);
+  pen.globalAlpha = 1;
+  pen.drawImage(backdrop, 0, 0);
+  pen.setTransform(unit * pixelRatio, 0, 0, unit * pixelRatio, 0, 0);
+  drawLightOnBoard();
+  for (const rail of rails) drawRail(rail);
+  for (const peg of pegs) drawPeg(peg);
+  drawToolPreview();
+  drawMarbles();
+  for (const emitter of emitters) drawEmitter(emitter);
+  drawEffects();
+  pen.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  drawPaperRoll();
+}
+
+/* ---------- building ---------- */
+
+let hover = null, gesture = null, hintTimer = 0;
+const usedTools = new Set();
+
+function showHint(message, durationMs = 6000) {
+  clearTimeout(hintTimer);
+  hint.textContent = message;
+  hint.classList.remove('is-hidden');
+  hintTimer = setTimeout(() => hint.classList.add('is-hidden'), durationMs);
+}
+
+const pitchAt = x => clamp(x / worldWidth, 0, 1);
+
+function pointFrom(event) {
+  const bounds = canvas.getBoundingClientRect();
+  return {
+    x: clamp((event.clientX - bounds.left) / unit, 0, worldWidth),
+    y: clamp((event.clientY - bounds.top) / unit, 0, worldHeight - 12),
+    slack: (event.pointerType === 'touch' ? 14 : 4) / unit,
+  };
+}
+
+function findTarget(x, y, slack) {
+  const emitter = emitters.find(({ x: ex, y: ey }) => Math.hypot(ex - x, ey - y) < 28 + slack);
+  if (emitter) return emitter;
+  const peg = pegs.findLast(candidate => Math.hypot(candidate.x - x, candidate.y - y) < candidate.radius + slack);
+  if (peg) return peg;
+  return rails.findLast(rail => {
+    const along = clamp((x - rail.x1) * rail.ux + (y - rail.y1) * rail.uy, 0, rail.length);
+    return Math.hypot(rail.x1 + rail.ux * along - x, rail.y1 + rail.uy * along - y) < RAIL_HALF_THICKNESS + slack;
+  });
+}
+
+function eraseAt(point) {
+  const target = findTarget(point.x, point.y, point.slack);
+  if (!target || target.kind === 'emitter') return;
+  if (!gesture.hasSaved) rememberForUndo(gesture.before);
+  gesture.hasSaved = true;
+  pegs = pegs.filter(peg => peg !== target);
+  rails = rails.filter(rail => rail !== target);
+  if (target.kind === 'peg') celebrate(target.x, target.y, 0, -1, target.color, .5);
+}
+
+function grab(target, point) {
+  const isRail = target.kind === 'rail';
+  const nearStart = isRail && Math.hypot(point.x - target.x1, point.y - target.y1) < 20 + point.slack;
+  const nearEnd = isRail && Math.hypot(point.x - target.x2, point.y - target.y2) < 20 + point.slack;
+  gesture.moving = target;
+  gesture.origin = { ...target };
+  gesture.part = nearStart ? 'start' : nearEnd ? 'end' : 'whole';
+  if (target.kind === 'peg') auditionPeg(target);
+}
+
+function auditionPeg(peg) {
+  peg.glow = 1;
+  celebrate(peg.x, peg.y, 0, -1, peg.color, .4);
+  playNote('bell', peg.midi, .5, peg.x);
+}
+
+function moveGrabbed(point) {
+  const { moving, origin, start, part } = gesture;
+  if (!gesture.hasSaved && Math.hypot(point.x - start.x, point.y - start.y) < 4 / unit) return;
+  if (!gesture.hasSaved) rememberForUndo(gesture.before);
+  gesture.hasSaved = true;
+  const dx = point.x - start.x, dy = point.y - start.y;
+  if (moving.kind !== 'rail') {
+    moving.x = clamp(origin.x + dx, 12, worldWidth - 12);
+    moving.y = clamp(origin.y + dy, moving.kind === 'emitter' ? 32 : 12, worldHeight - 24);
+    return;
+  }
+  const next = { x1: origin.x1, y1: origin.y1, x2: origin.x2, y2: origin.y2 };
+  if (part !== 'end') { next.x1 += dx; next.y1 += dy; }
+  if (part !== 'start') { next.x2 += dx; next.y2 += dy; }
+  if (Math.hypot(next.x2 - next.x1, next.y2 - next.y1) < MIN_RAIL_LENGTH) return;
+  Object.assign(moving, next);
+  tuneRail(moving);
+}
+
+function pour(point) {
+  const nowMs = performance.now();
+  if (nowMs - (gesture.lastPourMs ?? -1e9) < 95) return;
+  gesture.lastPourMs = nowMs;
+  addMarble(point.x, point.y, (Math.random() - .5) * 24, 0);
+}
+
+function beginGesture(event) {
+  if (gesture || event.button > 0) return;
+  wakeSoundFromGesture();
+  const point = pointFrom(event);
+  canvas.setPointerCapture(event.pointerId);
+  hover = point;
+  gesture = { pointerId: event.pointerId, start: point, point, before: serializeContraption(), hasSaved: false };
+  if (!usedTools.has(tool)) hint.classList.add('is-hidden');
+  usedTools.add(tool);
+  if (tool === 'erase') { gesture.isErasing = true; return eraseAt(point); }
+  const target = findTarget(point.x, point.y, point.slack);
+  if (target && (tool !== 'drop' || target.kind === 'emitter')) return grab(target, point);
+  if (tool === 'drop') { gesture.isPouring = true; return pour(point); }
+  if (tool === 'rail') { gesture.draftRail = makeRail(point.x, point.y, point.x + 1, point.y); return; }
+  rememberForUndo(gesture.before);
+  gesture.tuning = makePeg(point.x, point.y, pitchAt(point.x));
+  gesture.basePitch = gesture.tuning.pitch;
+  pegs.push(gesture.tuning);
+  auditionPeg(gesture.tuning);
+}
+
+function tuneByDrag(point) {
+  const dragPx = (gesture.start.y - point.y) * unit;
+  const beyondPx = Math.sign(dragPx) * Math.max(0, Math.abs(dragPx) - 8);
+  const { tuning } = gesture, previousMidi = tuning.midi;
+  tuning.pitch = clamp(gesture.basePitch + beyondPx / 170, 0, 1);
+  tunePeg(tuning);
+  if (tuning.midi !== previousMidi) auditionPeg(tuning);
+}
+
+function continueGesture(event) {
+  const point = pointFrom(event);
+  hover = point;
+  if (!gesture) return updateCursor();
+  if (event.pointerId !== gesture.pointerId) return;
+  gesture.point = point;
+  if (gesture.isErasing) return eraseAt(point);
+  if (gesture.moving) return moveGrabbed(point);
+  if (gesture.isPouring) return pour(point);
+  if (gesture.tuning) return tuneByDrag(point);
+  Object.assign(gesture.draftRail, { x2: point.x, y2: point.y });
+  tuneRail(gesture.draftRail);
+}
+
+function endGesture(event) {
+  if (!gesture || event.pointerId !== gesture.pointerId) return;
+  const { draftRail, before } = gesture;
+  gesture = null;
+  if (event.pointerType === 'touch') hover = null;
+  updateCursor();
+  if (!draftRail || event.type === 'pointercancel') return;
+  if (draftRail.length < MIN_RAIL_LENGTH) return showHint('Rails need a longer drag.', 3500);
+  rememberForUndo(before);
+  rails.push(draftRail);
+  draftRail.keys.forEach((key, i) => {
+    key.glow = 1;
+    playNote('marimba', key.midi, .35, mix(draftRail.x1, draftRail.x2, i / draftRail.keys.length), i * .055);
+  });
+}
+
+function updateCursor() {
+  const target = hover && findTarget(hover.x, hover.y, hover.slack);
+  const isMovable = target && tool !== 'erase' && (tool !== 'drop' || target.kind === 'emitter');
+  canvas.style.cursor = isMovable ? 'grab' : 'crosshair';
+}
+
+function selectTool(name) {
+  tool = name;
+  for (const button of toolButtons) {
+    const isChosen = button.dataset.tool === name;
+    button.setAttribute('aria-checked', String(isChosen));
+    button.tabIndex = isChosen ? 0 : -1;
+  }
+  updateCursor();
+}
+
+function chooseTool(name) {
+  selectTool(name);
+  if (!usedTools.has(name)) showHint(HINTS[name]);
+}
+
+/* ---------- lifecycle ---------- */
+
+function resize() {
+  const bounds = canvas.getBoundingClientRect();
+  if (bounds.width < 2 || bounds.height <= ROLL_HEIGHT + 2) return;
+  const saved = serializeContraption();
+  const oldWidth = worldWidth, oldHeight = worldHeight;
+  width = bounds.width;
+  height = bounds.height;
+  pixelRatio = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(width * pixelRatio);
+  canvas.height = Math.round(height * pixelRatio);
+  const boardHeight = height - ROLL_HEIGHT;
+  worldHeight = Math.sqrt(WORLD_AREA / (width / boardHeight));
+  unit = boardHeight / worldHeight;
+  worldWidth = width / unit;
+  gesture = null;
+  restoreContraption(isUntouched ? seedForViewport() : saved);
+  for (const marble of marbles) {
+    marble.x *= worldWidth / oldWidth;
+    marble.y *= worldHeight / oldHeight;
+    marble.trail = [];
+  }
+  paintBackdrop();
+  draw();
+}
+
+let lastFrameMs = performance.now(), owedS = 0;
+function runFrame(nowMs) {
+  const frameS = clamp((nowMs - lastFrameMs) / 1000, 0, .05);
+  lastFrameMs = nowMs;
+  owedS += frameS;
+  for (let delayS = 0; owedS >= STEP_S; owedS -= STEP_S, delayS += STEP_S) stepWorld(delayS);
+  if (gesture?.isPouring) pour(gesture.point);
+  springBack(frameS);
+  ageEffects(frameS);
+  draw();
+  requestAnimationFrame(runFrame);
+}
+
+canvas.addEventListener('pointerdown', beginGesture);
+canvas.addEventListener('pointermove', continueGesture);
+canvas.addEventListener('pointerup', endGesture);
+canvas.addEventListener('pointercancel', endGesture);
+canvas.addEventListener('pointerleave', () => { if (!gesture) hover = null; });
+canvas.addEventListener('contextmenu', event => event.preventDefault());
+canvas.addEventListener('keydown', event => { if (event.key === 'Enter') { wakeSoundFromGesture(); dropFromEmitter(); } });
+
+startButton.addEventListener('click', () => { setSound(true); canvas.focus({ preventScroll: true }); });
+soundButton.addEventListener('click', () => setSound(!isSoundOn));
+undoButton.addEventListener('click', undo);
+tempoInput.addEventListener('input', () => { nextDropS = Math.min(nextDropS, simTimeS + 60 / Number(tempoInput.value)); });
+scaleSelect.addEventListener('change', () => {
+  scaleKey = scaleSelect.value;
+  pegs.forEach(tunePeg);
+  rails.forEach(tuneRail);
+  if (audio) warmTones();
+});
+element('clear').addEventListener('click', () => {
+  if (!pegs.length && !rails.length) return showHint('The board is already empty. Place a peg or press Reset.', 4000);
+  rememberForUndo();
+  pegs = [];
+  rails = [];
+  showHint('Board cleared. Build your own, or press Undo to bring it back.');
+});
+element('reset').addEventListener('click', () => {
+  if (!isUntouched) rememberForUndo();
+  restoreContraption(seedForViewport());
+  marbles = [];
+  dropCount = 0;
+  nextDropS = simTimeS + .15;
+});
+toolButtons.forEach((button, i) => {
+  button.addEventListener('click', () => chooseTool(button.dataset.tool));
+  button.addEventListener('keydown', event => {
+    const direction = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    const next = toolButtons[(i + direction + toolButtons.length) % toolButtons.length];
+    chooseTool(next.dataset.tool);
+    next.focus();
+  });
+});
+document.addEventListener('keydown', event => {
+  const key = event.key.toLowerCase();
+  if ((event.ctrlKey || event.metaKey) && key === 'z') { event.preventDefault(); return undo(); }
+  if (event.ctrlKey || event.metaKey || event.altKey || event.target === scaleSelect || event.repeat) return;
+  if (key === 'm') return void setSound(!isSoundOn);
+  const shortcutTool = { 1: 'peg', 2: 'rail', 3: 'drop', 4: 'erase' }[key];
+  if (shortcutTool) chooseTool(shortcutTool);
+});
+
+for (const [key, { name }] of Object.entries(SCALES)) scaleSelect.add(new Option(name, key));
+selectTool('peg');
+resize();
+new ResizeObserver(resize).observe(canvas);
+for (let i = 0; i < 240 * 5; i++) {
+  stepWorld(0);
+  if (i % 4 === 0) { springBack(1 / 60); ageEffects(1 / 60); }
+}
+requestAnimationFrame(runFrame);
+})();
+</script>
+</body>
+</html>

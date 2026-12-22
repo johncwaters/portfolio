@@ -1,0 +1,1450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kessler Bloom</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: dark;
+  --void: #060913;
+  --ink: #eef2ff;
+  --dim: #9aa6cc;
+  --line: #2b3760;
+  --lime: #d8ff4a;
+  --title-bottom: 45vh;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  background: var(--void); color: var(--ink);
+  font-family: "Avenir Next", "Segoe UI", "Ubuntu", "Noto Sans", system-ui, sans-serif;
+  -webkit-user-select: none; user-select: none;
+}
+#stage { position: fixed; inset: 0; }
+#view { display: block; width: 100%; height: 100%; touch-action: none; }
+body.is-playing #view {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none' stroke-linecap='round'%3E%3Cg stroke='%23060913' stroke-width='5'%3E%3Cpath d='M16 3v7M16 22v7M3 16h7M22 16h7'/%3E%3C/g%3E%3Cg stroke='%23d8ff4a' stroke-width='2'%3E%3Cpath d='M16 3v7M16 22v7M3 16h7M22 16h7'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='1.6' fill='%23fff'/%3E%3C/svg%3E") 16 16, crosshair;
+}
+.hidden-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.panel {
+  position: absolute; left: 0; right: 0; top: var(--title-bottom); bottom: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 18px;
+  padding: 4px 20px 16px; text-align: center; pointer-events: none;
+}
+.panel[hidden] { display: none; }
+.panel p { margin: 0; font-size: 16px; line-height: 1.45; color: var(--dim); max-width: 46ch; text-wrap: balance; }
+.panel p strong { color: var(--ink); font-weight: 600; }
+.primary {
+  pointer-events: auto; cursor: pointer;
+  font: inherit; font-size: 19px; font-weight: 700; color: #11160a;
+  background: var(--lime); border: 0; padding: 13px 44px;
+  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  transition: background .12s, transform .12s;
+}
+.primary:hover { background: #ecff9c; }
+.primary:active { transform: translateY(2px); }
+.primary:focus-visible { background: #fff; }
+.controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 26px; margin: 0; padding: 0; list-style: none; font-size: 14px; color: var(--dim); }
+.controls li { display: flex; align-items: center; gap: 8px; }
+kbd {
+  font: inherit; font-size: 13px; font-weight: 600; color: var(--ink);
+  border: 1px solid #4a588c; border-bottom-width: 2px; border-radius: 4px; padding: 2px 7px; background: #0d1326;
+}
+.stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 34px; margin: 0; }
+.stats div { display: flex; flex-direction: column-reverse; }
+.stats dt { font-size: 13px; color: var(--dim); }
+.stats dd { margin: 0; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#sound {
+  position: absolute; top: 0; right: 0; width: 44px; height: 44px; padding: 11px;
+  background: none; border: 0; color: var(--dim); cursor: pointer;
+}
+#sound:hover { color: var(--ink); }
+#sound:focus-visible { outline: 2px solid var(--lime); outline-offset: -5px; }
+#sound svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#sound .slash { opacity: 0; }
+#sound[aria-pressed="false"] .slash { opacity: 1; }
+#sound[aria-pressed="false"] .waves { opacity: 0; }
+@media (max-height: 480px) { .panel { gap: 10px; } .panel p { font-size: 14px; } .primary { padding: 9px 36px; } }
+</style>
+</head>
+<body>
+<main id="stage">
+  <h1 class="hidden-title">Kessler Bloom</h1>
+  <canvas id="view" aria-label="Game arena"></canvas>
+
+  <section class="panel" id="panel-start">
+    <p><strong>Wrecks throw shrapnel. Shrapnel makes more wrecks.</strong> Keep the chain alive.</p>
+    <button class="primary" id="play" type="button">Play</button>
+    <ul class="controls">
+      <li><kbd>W A S D</kbd> or arrows to fly</li>
+      <li><kbd>Mouse</kbd> aim, hold to fire</li>
+      <li><kbd>Space</kbd> or right-click to bloom</li>
+      <li><kbd>P</kbd> pause</li>
+      <li><kbd>M</kbd> sound</li>
+    </ul>
+  </section>
+
+  <section class="panel" id="panel-paused" hidden>
+    <button class="primary" id="resume" type="button">Resume</button>
+    <p>Your chain is safe while paused.</p>
+  </section>
+
+  <section class="panel" id="panel-over" hidden>
+    <p id="epitaph" role="status"></p>
+    <dl class="stats">
+      <div><dt>Best score</dt><dd id="stat-best">0</dd></div>
+      <div><dt>Wave</dt><dd id="stat-wave">1</dd></div>
+      <div><dt>Longest chain</dt><dd id="stat-chain">0</dd></div>
+      <div><dt>Deepest cascade</dt><dd id="stat-cascade">0</dd></div>
+    </dl>
+    <button class="primary" id="again" type="button">Play again</button>
+  </section>
+
+  <button id="sound" type="button" aria-pressed="true" aria-label="Sound" title="Sound (M)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="waves" d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/><path class="slash" d="M17 9.5l5 5M22 9.5l-5 5"/></svg>
+  </button>
+</main>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------- helpers ---------- */
+const TAU = Math.PI * 2;
+const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+const lerp = (from, to, amount) => from + (to - from) * amount;
+const random = (low, high) => low + Math.random() * (high - low);
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const byId = (id) => document.getElementById(id);
+const angleDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+const COLOR = {
+  void: '#060913', white: '#ffffff', grid: '#26376f', gridHot: '#6f8cff',
+  ship: '#d8ff4a', rock: '#7d9bff', dart: '#ff5a45', splitter: '#ff6fd8', mite: '#ff9ae4',
+  gunner: '#ffb938', warden: '#b98aff', salvage: '#46ffc4', dim: '#9aa6cc',
+};
+
+const isMotionReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motionScale = isMotionReduced ? 0.2 : 1;
+
+// Sandboxed iframes throw on localStorage access, so every read and write is optional.
+const storage = {
+  read(key, fallback) { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } },
+  write(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } },
+};
+
+/* ---------- vector lettering: each glyph is strokes of xy digit pairs on a 4x6 grid ---------- */
+const GLYPH_SOURCE = {
+  A: '0602204246 0444', B: '003041423303 334445360600', C: '4130100105163645', D: '00304145360600',
+  E: '40000646 0333', F: '400006 0333', G: '413010010516364543 2343', H: '0006 4046 0343', I: '1030 2026 1636',
+  J: '4045361605', K: '0006 400346', L: '000646', M: '0600234046', N: '06004640', O: '103041453616050110',
+  P: '06003041423303', Q: '103041453616050110 3446', R: '06003041423303 2346', S: '413010010213334445361605',
+  T: '0040 2026', U: '000516364540', V: '002640', W: '0016233640', X: '0046 4006', Y: '002340 2326', Z: '00400646',
+  0: '103041453616050110', 1: '112026 1636', 2: '01103041420646', 3: '004022324345361605', 4: '36300444',
+  5: '400002324345361605', 6: '30100105163645443303', 7: '004016', 8: '103041423313020110 1304051636454433',
+  9: '43130201103041453616', x: '0246 4206', '+': '2125 0343', '-': '1333', '.': '2526', '!': '2024 2526', ',': '2516', '/': '4006',
+};
+const GLYPHS = Object.fromEntries(Object.entries(GLYPH_SOURCE).map(([letter, source]) => [letter,
+  source.split(' ').map((stroke) => stroke.match(/../g).map((pair) => [Number(pair[0]), Number(pair[1])]))]));
+const GLYPH_ADVANCE = 5.7;
+const textWidth = (text, height) => (text.length * GLYPH_ADVANCE - 1.7) * height / 6;
+
+function traceText(g, text, x, y, height, align = 0) {
+  const unit = height / 6;
+  let left = x - textWidth(text, height) * align;
+  g.beginPath();
+  for (const letter of text) {
+    for (const stroke of GLYPHS[letter] || []) {
+      stroke.forEach(([column, row], index) => {
+        const px = left + column * unit, py = y + row * unit;
+        if (index === 0) { g.moveTo(px, py); return; }
+        g.lineTo(px, py);
+      });
+    }
+    left += GLYPH_ADVANCE * unit;
+  }
+}
+function drawText(g, text, x, y, height, { align = 0, color = COLOR.white, weight = 0.16, alpha = 1 } = {}) {
+  traceText(g, text, x, y, height, align);
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = Math.max(1.2, height * weight);
+  g.stroke();
+  g.globalAlpha = 1;
+}
+
+/* ---------- audio: synth, sequencer, effects ---------- */
+const sound = (() => {
+  let context = null, master, musicBus, musicFilter, musicDuck, effectBus, echoSend, noiseBuffer;
+  let isEnabled = storage.read('kessler-bloom-sound', 'on') === 'on';
+  let nextStepAt = 0, stepIndex = 0, muffle = 0;
+  let intensity = 0.1, targetIntensity = 0.1, isInGame = false, waveNumber = 1;
+  const kickTimes = [], lastPlayedAt = {};
+  const frequencyOf = (note) => 440 * 2 ** ((note - 69) / 12);
+
+  const BARS = [
+    { root: 38, chord: [62, 65, 69, 72] }, { root: 38, chord: [62, 65, 69, 74] },
+    { root: 34, chord: [58, 62, 65, 69] }, { root: 36, chord: [60, 64, 67, 70] },
+    { root: 38, chord: [62, 65, 69, 72] }, { root: 41, chord: [60, 65, 69, 72] },
+    { root: 43, chord: [58, 62, 67, 70] }, { root: 33, chord: [61, 64, 67, 69] },
+  ];
+  const BASS_STEPS = [0, null, 0, 12, null, 0, 0, null, 0, null, 0, 12, 0, null, 7, 12];
+  const ARP_STEPS = [[0, 1, 2, 3, 2, 1, 3, 2, 0, 2, 1, 3, 2, 3, 1, 2], [3, 2, 1, 0, 3, 2, 1, 0, 3, 1, 2, 0, 3, 2, 3, 1]];
+  const LEAD_BARS = [
+    [[0, 81, 6], [6, 79, 2], [8, 77, 6], [14, 76, 2]], [[0, 77, 8], [8, 74, 6]],
+    [[0, 77, 6], [6, 74, 2], [8, 70, 6], [14, 72, 2]], [[0, 76, 8], [8, 79, 6]],
+    [[0, 81, 6], [6, 84, 2], [8, 81, 6], [14, 79, 2]], [[0, 77, 6], [6, 79, 4], [10, 81, 6]],
+    [[0, 82, 6], [6, 81, 2], [8, 79, 6], [14, 77, 2]], [[0, 76, 6], [6, 73, 4], [10, 76, 6]],
+  ];
+  const chordNow = () => BARS[Math.floor(stepIndex / 16) % BARS.length].chord;
+
+  function create() {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    context = new AudioContextClass({ latencyHint: 'interactive' });
+    const limiter = context.createDynamicsCompressor();
+    limiter.threshold.value = -14; limiter.knee.value = 10; limiter.ratio.value = 7;
+    limiter.attack.value = 0.003; limiter.release.value = 0.16;
+    master = context.createGain(); master.gain.value = isEnabled ? 0.85 : 0;
+    limiter.connect(master); master.connect(context.destination);
+    effectBus = context.createGain(); effectBus.gain.value = 0.9; effectBus.connect(limiter);
+    musicBus = context.createGain(); musicBus.gain.value = 0.62;
+    musicFilter = context.createBiquadFilter(); musicFilter.type = 'lowpass'; musicFilter.frequency.value = 700; musicFilter.Q.value = 0.8;
+    musicBus.connect(musicFilter); musicFilter.connect(limiter);
+    musicDuck = context.createGain(); musicDuck.connect(musicBus);
+    echoSend = context.createGain(); echoSend.gain.value = 0.34;
+    const echo = context.createDelay(1), feedback = context.createGain(), tone = context.createBiquadFilter();
+    echo.delayTime.value = 0.352; feedback.gain.value = 0.42; tone.type = 'bandpass'; tone.frequency.value = 1700; tone.Q.value = 0.5;
+    echoSend.connect(echo); echo.connect(tone); tone.connect(feedback); feedback.connect(echo); tone.connect(musicBus);
+    noiseBuffer = context.createBuffer(1, context.sampleRate, context.sampleRate);
+    const samples = noiseBuffer.getChannelData(0);
+    for (let index = 0; index < samples.length; index++) samples[index] = Math.random() * 2 - 1;
+    nextStepAt = context.currentTime + 0.06;
+    setInterval(schedule, 25);
+  }
+
+  function envelope(at, attack, duration, gain) {
+    const node = context.createGain();
+    node.gain.setValueAtTime(0.0001, at);
+    node.gain.exponentialRampToValueAtTime(Math.max(gain, 0.0002), at + attack);
+    node.gain.exponentialRampToValueAtTime(0.0001, at + attack + duration);
+    return node;
+  }
+  function route(node, bus, pan) {
+    if (!pan || !context.createStereoPanner) { node.connect(bus); return; }
+    const panner = context.createStereoPanner();
+    panner.pan.value = clamp(pan, -0.8, 0.8);
+    node.connect(panner); panner.connect(bus);
+  }
+  function tone({ type = 'sine', from, to = from, duration = 0.1, sweep = duration, gain = 0.1, attack = 0.002, at = context.currentTime, bus = effectBus, pan = 0, cutoff = 0, cutoffTo = cutoff, resonance = 1, detune = 0, echoes = false }) {
+    const oscillator = context.createOscillator(), shape = envelope(at, attack, duration, gain);
+    oscillator.type = type; oscillator.detune.value = detune;
+    oscillator.frequency.setValueAtTime(from, at);
+    if (to !== from) oscillator.frequency.exponentialRampToValueAtTime(to, at + sweep);
+    let head = oscillator;
+    if (cutoff) {
+      const filter = context.createBiquadFilter();
+      filter.type = 'lowpass'; filter.Q.value = resonance;
+      filter.frequency.setValueAtTime(cutoff, at);
+      filter.frequency.exponentialRampToValueAtTime(cutoffTo, at + attack + duration);
+      oscillator.connect(filter); head = filter;
+    }
+    head.connect(shape); route(shape, bus, pan);
+    if (echoes) shape.connect(echoSend);
+    oscillator.start(at); oscillator.stop(at + attack + duration + 0.03);
+  }
+  function noise({ duration = 0.1, gain = 0.1, attack = 0.001, from = 1000, to = from, type = 'bandpass', resonance = 1, at = context.currentTime, bus = effectBus, pan = 0 }) {
+    const source = context.createBufferSource(), filter = context.createBiquadFilter(), shape = envelope(at, attack, duration, gain);
+    source.buffer = noiseBuffer; source.loop = true;
+    filter.type = type; filter.Q.value = resonance;
+    filter.frequency.setValueAtTime(from, at);
+    filter.frequency.exponentialRampToValueAtTime(to, at + attack + duration);
+    source.connect(filter); filter.connect(shape); route(shape, bus, pan);
+    source.start(at, Math.random() * 0.9); source.stop(at + attack + duration + 0.03);
+  }
+
+  function playStep(at, step, stepSeconds) {
+    const bar = BARS[Math.floor(step / 16) % BARS.length], position = step % 16;
+    const barIndex = Math.floor(step / 16) % BARS.length;
+    if (position === 0) {
+      bar.chord.slice(0, 3).forEach((note, index) => tone({ type: 'sawtooth', from: frequencyOf(note - 12), duration: stepSeconds * 15, attack: 0.25, gain: 0.028, at, bus: musicDuck, cutoff: 500 + intensity * 1500, cutoffTo: 380, detune: index * 7 - 7, pan: index * 0.5 - 0.5 }));
+    }
+    const interval = BASS_STEPS[position];
+    if (interval !== null && (isInGame || position % 4 === 0)) {
+      const bassNote = frequencyOf(bar.root + interval);
+      tone({ type: 'sawtooth', from: bassNote, duration: stepSeconds * 0.95, gain: 0.2, at, bus: musicDuck, cutoff: 420 + intensity * 2400, cutoffTo: 130, resonance: 6 });
+      tone({ type: 'square', from: bassNote / 2 < 28 ? bassNote : bassNote / 2, duration: stepSeconds * 0.9, gain: 0.085, at, bus: musicDuck, cutoff: 260 });
+    }
+    const pattern = ARP_STEPS[Math.floor(step / 128) % 2];
+    const isArpStep = intensity > 0.45 || (intensity > 0.2 ? position % 2 === 0 : position % 4 === 2);
+    if (isArpStep) {
+      const lift = intensity > 0.75 && position % 8 > 4 ? 12 : 0;
+      tone({ type: intensity > 0.6 ? 'sawtooth' : 'triangle', from: frequencyOf(bar.chord[pattern[position]] + 12 + lift), duration: 0.13, gain: intensity > 0.6 ? 0.042 : 0.075, at, bus: musicDuck, cutoff: 1600 + intensity * 4200, cutoffTo: 700, echoes: true, pan: position % 2 ? 0.35 : -0.35 });
+    }
+    if (!isInGame) return;
+    if (position % 4 === 0) {
+      tone({ from: 165, to: 44, sweep: 0.09, duration: 0.24, gain: 0.72, at, bus: musicBus });
+      noise({ duration: 0.012, gain: 0.12, from: 3500, at, bus: musicBus });
+      musicDuck.gain.setValueAtTime(0.42, at);
+      musicDuck.gain.linearRampToValueAtTime(1, at + stepSeconds * 2.6);
+      kickTimes.push(at);
+    }
+    if (intensity > 0.22 && position % 4 === 2) noise({ type: 'highpass', from: 7500, duration: 0.055, gain: 0.1, at, bus: musicBus });
+    if (intensity > 0.55 && position % 2 === 1) noise({ type: 'highpass', from: 9500, duration: 0.022, gain: 0.055, at, bus: musicBus });
+    if (intensity > 0.32 && (position === 4 || position === 12)) {
+      noise({ from: 1900, resonance: 0.7, duration: 0.14, gain: 0.26, at, bus: musicBus });
+      tone({ type: 'triangle', from: 230, to: 160, duration: 0.08, gain: 0.13, at, bus: musicBus });
+    }
+    if (intensity > 0.62) {
+      for (const [start, note, length] of LEAD_BARS[barIndex]) {
+        if (start !== position) continue;
+        for (const detune of [-8, 8]) tone({ type: 'sawtooth', from: frequencyOf(note), duration: stepSeconds * length, attack: 0.012, gain: 0.034, at, bus: musicDuck, cutoff: 3800, cutoffTo: 1300, detune, echoes: true });
+      }
+    }
+  }
+  function schedule() {
+    if (context.state !== 'running') return;
+    if (nextStepAt < context.currentTime - 0.1) nextStepAt = context.currentTime + 0.04;
+    const stepSeconds = 60 / (126 + Math.min(waveNumber, 12) * 1.5) / 4;
+    while (nextStepAt < context.currentTime + 0.12) {
+      if (stepIndex % 4 === 0) intensity = lerp(intensity, targetIntensity, 0.4);
+      playStep(nextStepAt, stepIndex, stepSeconds);
+      nextStepAt += stepSeconds; stepIndex++;
+    }
+    muffle = Math.max(0, muffle - 0.025);
+    const openness = 650 * 24 ** clamp(intensity * 1.15, 0, 1);
+    musicFilter.frequency.setTargetAtTime(muffle > 0 ? 260 : openness, context.currentTime, muffle > 0 ? 0.02 : 0.22);
+  }
+
+  const canPlay = (name, gapSeconds) => {
+    if (!context || context.state !== 'running' || !isEnabled) return false;
+    if (context.currentTime - (lastPlayedAt[name] ?? -1) < gapSeconds) return false;
+    lastPlayedAt[name] = context.currentTime;
+    return true;
+  };
+  const effects = {
+    shot(pan) {
+      if (!canPlay('shot', 0.04)) return;
+      const pitch = random(0.95, 1.05);
+      tone({ type: 'square', from: 1050 * pitch, to: 210, duration: 0.075, gain: 0.055, pan: pan * 0.5, cutoff: 3600, cutoffTo: 900 });
+      noise({ type: 'highpass', from: 4200, duration: 0.018, gain: 0.05, pan: pan * 0.5 });
+    },
+    hit(pan) {
+      if (!canPlay('hit', 0.03)) return;
+      tone({ type: 'triangle', from: random(1500, 1900), to: 620, duration: 0.045, gain: 0.13, pan });
+      noise({ from: 3200, duration: 0.02, gain: 0.1, pan });
+    },
+    burst(pan, weight) {
+      if (!canPlay('burst', 0.028)) return;
+      noise({ from: 2600 - weight * 1300, to: 130, resonance: 0.6, duration: 0.15 + weight * 0.32, gain: 0.3 + weight * 0.2, pan });
+      tone({ from: 260 - weight * 120, to: 38, duration: 0.14 + weight * 0.26, gain: 0.34 + weight * 0.2, pan });
+      tone({ type: 'square', from: frequencyOf(pick(chordNow()) + 12), duration: 0.08, gain: 0.03, pan, cutoff: 2600, echoes: true });
+    },
+    multiplier(level) {
+      if (!canPlay('multiplier', 0.05)) return;
+      const chord = chordNow();
+      [0, 1, 2, 3].forEach((index) => tone({ type: 'triangle', from: frequencyOf(chord[index] + 12 + (level > 4 ? 12 : 0)), duration: 0.24, gain: 0.13, at: context.currentTime + index * 0.055, echoes: true }));
+    },
+    cascade(depth) {
+      if (!canPlay('cascade', 0.06)) return;
+      const chord = chordNow();
+      tone({ type: 'sawtooth', from: frequencyOf(chord[depth % 4] + 12 * (1 + Math.min(2, Math.floor(depth / 4)))), duration: 0.2, gain: 0.07, cutoff: 5000, cutoffTo: 900, echoes: true });
+    },
+    chainLost() {
+      if (!canPlay('chainLost', 0.3)) return;
+      tone({ type: 'triangle', from: 392, to: 175, duration: 0.34, gain: 0.12 });
+    },
+    salvage(streak, pan) {
+      if (!canPlay('salvage', 0.035)) return;
+      const chord = chordNow();
+      tone({ from: frequencyOf(chord[streak % 4] + 24 + 12 * (Math.floor(streak / 4) % 2)), duration: 0.09, gain: 0.08, pan });
+    },
+    powerup() {
+      if (!canPlay('powerup', 0.1)) return;
+      [0, 7, 12, 19, 24].forEach((interval, index) => tone({ type: 'square', from: frequencyOf(chordNow()[0] + interval), duration: 0.14, gain: 0.07, at: context.currentTime + index * 0.045, cutoff: 3800, echoes: true }));
+    },
+    bloom() {
+      if (!canPlay('bloom', 0.1)) return;
+      tone({ from: 190, to: 30, duration: 0.95, gain: 0.85 });
+      noise({ from: 300, to: 7500, resonance: 0.8, attack: 0.05, duration: 0.6, gain: 0.34 });
+      noise({ type: 'lowpass', from: 2400, to: 80, duration: 0.85, gain: 0.4 });
+      chordNow().forEach((note, index) => tone({ type: 'sawtooth', from: frequencyOf(note), to: frequencyOf(note + 12), sweep: 0.16, duration: 0.7, gain: 0.065, cutoff: 6000, cutoffTo: 500, detune: index * 5, pan: index * 0.4 - 0.6, echoes: true }));
+    },
+    bloomReady() {
+      if (!canPlay('bloomReady', 0.3)) return;
+      [0, 2].forEach((index) => tone({ from: frequencyOf(chordNow()[index] + 24), duration: 0.3, gain: 0.1, at: context.currentTime + index * 0.05, echoes: true }));
+    },
+    denied() { if (canPlay('denied', 0.15)) tone({ type: 'square', from: 130, to: 95, duration: 0.09, gain: 0.08, cutoff: 700 }); },
+    charge(pan) { if (canPlay('charge', 0.08)) tone({ type: 'sawtooth', from: 180, to: 760, duration: 0.5, attack: 0.12, gain: 0.05, cutoff: 2200, pan }); },
+    enemyShot(pan) { if (canPlay('enemyShot', 0.05)) tone({ type: 'sawtooth', from: 520, to: 120, duration: 0.17, gain: 0.12, cutoff: 1900, cutoffTo: 400, pan }); },
+    arrive(pan) { if (canPlay('arrive', 0.09)) tone({ from: 210, to: 640, duration: 0.2, attack: 0.05, gain: 0.05, pan }); },
+    damage() {
+      if (!canPlay('damage', 0.1)) return;
+      muffle = 1.1;
+      tone({ type: 'sawtooth', from: 310, to: 42, duration: 0.55, gain: 0.42, cutoff: 2800, cutoffTo: 180 });
+      noise({ type: 'lowpass', from: 5200, to: 160, duration: 0.45, gain: 0.55 });
+    },
+    shieldBreak() {
+      if (!canPlay('shieldBreak', 0.1)) return;
+      noise({ type: 'highpass', from: 2600, to: 7000, duration: 0.3, gain: 0.22 });
+      tone({ type: 'triangle', from: 1400, to: 300, duration: 0.3, gain: 0.2 });
+    },
+    destroyed() {
+      if (!canPlay('destroyed', 0.2)) return;
+      muffle = 2.6;
+      noise({ type: 'lowpass', from: 6000, to: 50, duration: 1.9, gain: 0.8 });
+      tone({ from: 240, to: 24, duration: 1.7, gain: 0.8 });
+      [69, 65, 62, 57, 50].forEach((note, index) => tone({ type: 'triangle', from: frequencyOf(note), duration: 0.5, gain: 0.15, at: context.currentTime + 0.35 + index * 0.17, echoes: true }));
+    },
+    wave() {
+      if (!canPlay('wave', 0.3)) return;
+      [38, 50, 57, 62].forEach((note, index) => tone({ type: 'sawtooth', from: frequencyOf(note), duration: 0.75, attack: 0.02, gain: 0.085, cutoff: 700, cutoffTo: 3000, resonance: 3, at: context.currentTime + index * 0.02 }));
+    },
+    alarm() {
+      if (!canPlay('alarm', 0.5)) return;
+      [0, 1, 2].forEach((index) => tone({ type: 'sawtooth', from: 220, to: 311, duration: 0.24, gain: 0.13, cutoff: 1800, at: context.currentTime + index * 0.32 }));
+    },
+  };
+
+  return {
+    effects,
+    unlock() {
+      if (!context) create();
+      if (context && context.state !== 'running') context.resume().catch((error) => console.warn('Audio stayed locked:', error.message));
+    },
+    suspend() { if (context) context.suspend().catch((error) => console.warn('Audio did not suspend:', error.message)); },
+    setScene(isPlaying, wave, level) { isInGame = isPlaying; waveNumber = wave; targetIntensity = level; },
+    toggle() {
+      isEnabled = !isEnabled;
+      storage.write('kessler-bloom-sound', isEnabled ? 'on' : 'off');
+      if (context) master.gain.setTargetAtTime(isEnabled ? 0.85 : 0, context.currentTime, 0.015);
+      return isEnabled;
+    },
+    isEnabled: () => isEnabled,
+    takeKick() {
+      let hasKick = false;
+      while (context && kickTimes.length && kickTimes[0] <= context.currentTime) { kickTimes.shift(); hasKick = true; }
+      return hasKick;
+    },
+  };
+})();
+
+/* ---------- screen and layers ---------- */
+const view = byId('view');
+const screen2d = view.getContext('2d', { alpha: false });
+const glowLayer = document.createElement('canvas');
+const glow2d = glowLayer.getContext('2d');
+const blurLevels = [2, 4, 8, 16].map((divisor) => {
+  const canvas = document.createElement('canvas');
+  return { divisor, canvas, g: canvas.getContext('2d') };
+});
+const layout = { width: 0, height: 0, ratio: 1, ui: 1, scale: 1, arena: { x: 0, y: 0, width: 1, height: 1 } };
+const world = { width: 1100, height: 600 };
+const grid = { columns: 0, rows: 0, gapX: 1, gapY: 1, nodes: new Float32Array(0) };
+let qualityScale = 1;
+
+function measure() {
+  layout.width = Math.max(240, innerWidth);
+  layout.height = Math.max(200, innerHeight);
+  const pixelBudget = Math.sqrt(3.4e6 / (layout.width * layout.height));
+  layout.ratio = Math.min(devicePixelRatio || 1, 2, pixelBudget) * qualityScale;
+  layout.ui = clamp(Math.min(layout.width / 860, layout.height / 620), 0.68, 1.7);
+  const { ui, arena } = layout;
+  arena.x = 10 * ui; arena.y = 54 * ui;
+  arena.width = layout.width - 20 * ui; arena.height = layout.height - 104 * ui;
+  // Constant world area keeps enemy density the same in an embed and in fullscreen.
+  layout.scale = Math.sqrt(arena.width * arena.height / 640000);
+  world.width = arena.width / layout.scale; world.height = arena.height / layout.scale;
+  for (const canvas of [view, glowLayer]) {
+    canvas.width = Math.round(layout.width * layout.ratio);
+    canvas.height = Math.round(layout.height * layout.ratio);
+  }
+  for (const { canvas, divisor } of blurLevels) {
+    canvas.width = Math.max(1, Math.round(view.width / divisor));
+    canvas.height = Math.max(1, Math.round(view.height / divisor));
+  }
+  grid.columns = Math.ceil(world.width / 40) + 1; grid.rows = Math.ceil(world.height / 40) + 1;
+  grid.gapX = world.width / (grid.columns - 1); grid.gapY = world.height / (grid.rows - 1);
+  grid.nodes = new Float32Array(grid.columns * grid.rows * 4);
+  const everything = [game.player, ...game.enemies, ...game.motes, ...game.capsules, ...game.portals];
+  for (const body of everything) { body.x = clamp(body.x, 20, world.width - 20); body.y = clamp(body.y, 20, world.height - 20); }
+}
+
+/* Grid nodes hold displacement and velocity: [dx, dy, vx, vy]. */
+function pushGrid(x, y, strength, radius) {
+  const { columns, rows, gapX, gapY, nodes } = grid;
+  const firstColumn = Math.max(1, Math.floor((x - radius) / gapX)), lastColumn = Math.min(columns - 2, Math.ceil((x + radius) / gapX));
+  const firstRow = Math.max(1, Math.floor((y - radius) / gapY)), lastRow = Math.min(rows - 2, Math.ceil((y + radius) / gapY));
+  for (let row = firstRow; row <= lastRow; row++) {
+    for (let column = firstColumn; column <= lastColumn; column++) {
+      const offsetX = column * gapX - x, offsetY = row * gapY - y, distance = Math.hypot(offsetX, offsetY) || 1;
+      if (distance > radius) continue;
+      const force = strength * (1 - distance / radius) / distance, node = (row * columns + column) * 4;
+      nodes[node + 2] += offsetX * force; nodes[node + 3] += offsetY * force;
+    }
+  }
+}
+function updateGrid(dt) {
+  const { columns, rows, nodes } = grid, stride = columns * 4, drag = Math.exp(-4.2 * dt);
+  for (let row = 1; row < rows - 1; row++) {
+    for (let column = 1; column < columns - 1; column++) {
+      const node = (row * columns + column) * 4;
+      for (let axis = 0; axis < 2; axis++) {
+        const here = node + axis, displacement = nodes[here];
+        const pull = nodes[here - 4] + nodes[here + 4] + nodes[here - stride] + nodes[here + stride] - 4 * displacement;
+        nodes[here + 2] = (nodes[here + 2] + (pull * 190 - displacement * 48) * dt) * drag;
+      }
+    }
+  }
+  for (let node = 0; node < nodes.length; node += 4) {
+    nodes[node] = clamp(nodes[node] + nodes[node + 2] * dt, -46, 46);
+    nodes[node + 1] = clamp(nodes[node + 1] + nodes[node + 3] * dt, -46, 46);
+  }
+}
+
+/* ---------- game state ---------- */
+const FULL_HULL = 4, STEP = 1 / 120, MAX_MULTIPLIER = 10;
+const chainForLevel = (level) => 3 * (level - 1) ** 2;
+const levelForChain = (chain) => Math.min(MAX_MULTIPLIER, 1 + Math.floor(Math.sqrt(chain / 3)));
+
+const KINDS = {
+  rock: { color: COLOR.rock, name: 'WRECK', killer: 'a drifting wreck' },
+  dart: { color: COLOR.dart, name: 'DART', killer: 'a dart', radius: 12, health: 2, score: 60, motes: 1 },
+  splitter: { color: COLOR.splitter, name: 'SPLITTER', killer: 'a splitter', radius: 21, health: 5, score: 120, motes: 2 },
+  mite: { color: COLOR.mite, name: 'MITE', killer: 'a mite', radius: 8, health: 1, score: 40, motes: 1 },
+  gunner: { color: COLOR.gunner, name: 'GUNNER', killer: 'a gunner', radius: 17, health: 5, score: 150, motes: 3 },
+  warden: { color: COLOR.warden, name: 'WARDEN', killer: 'the Warden', radius: 52, health: 130, score: 3000, motes: 26 },
+};
+const ROCK_SIZES = [null, { radius: 13, health: 1, score: 40, motes: 1 }, { radius: 24, health: 2, score: 25, motes: 1 }, { radius: 40, health: 4, score: 20, motes: 2 }];
+const POWERUPS = {
+  spread: { label: 'SPREAD', color: COLOR.gunner, seconds: 11 },
+  rapid: { label: 'RAPID', color: COLOR.dart, seconds: 11 },
+  shield: { label: 'SHIELD', color: COLOR.rock, seconds: 0 },
+  repair: { label: 'REPAIR', color: COLOR.ship, seconds: 0 },
+};
+
+const game = {
+  mode: 'menu', time: 0, score: 0, shownScore: 0, best: Number(storage.read('kessler-bloom-best', '0')) || 0,
+  wave: 1, queue: [], spawnClock: 0, intermission: 0, waveSeconds: 0,
+  chain: 0, chainClock: 0, multiplier: 1, longestChain: 0, deepestCascade: 0, isNewBest: false,
+  killsSinceCapsule: 0, capsuleAt: 12, salvageStreak: 0, salvageClock: 0,
+  trauma: 0, freeze: 0, slowMotion: 0, damageGlow: 0, beat: 0, multiplierPop: 0, dyingClock: 0, overClock: 0,
+  banner: null, met: new Set(), killer: '',
+  player: {
+    x: 550, y: 300, vx: 0, vy: 0, angle: -Math.PI / 2, radius: 9, hull: FULL_HULL, isAlive: false, isShielded: false,
+    invulnerable: 0, fireClock: 0, barrel: 1, kick: 0, charge: 100, spread: 0, rapid: 0, thrust: 0, trail: [], trailClock: 0,
+  },
+  enemies: [], shots: [], shards: [], bullets: [], motes: [], capsules: [], portals: [], particles: [], rings: [], labels: [], waves: [],
+};
+const { player } = game;
+const input = { keys: new Set(), pointerX: 0, pointerY: 0, isFiring: false };
+
+const sweep = (list) => {
+  let kept = 0;
+  for (const item of list) if (!item.isDead) list[kept++] = item;
+  list.length = kept;
+};
+const panOf = (x) => x / world.width * 1.4 - 0.7;
+const shake = (amount) => { game.trauma = Math.min(1, game.trauma + amount); };
+
+/* ---------- visual effects ---------- */
+function spray(x, y, color, count, speed, { angle = 0, arc = TAU, seconds = 0.5, size = 2 } = {}) {
+  const room = 850 - game.particles.length;
+  for (let index = 0; index < Math.min(count, room); index++) {
+    const heading = angle + random(-arc / 2, arc / 2), pace = speed * random(0.25, 1), life = seconds * random(0.5, 1.2);
+    game.particles.push({ x, y, vx: Math.cos(heading) * pace, vy: Math.sin(heading) * pace, life, span: life, color, size: size * random(0.7, 1.3) });
+  }
+}
+function addRing(x, y, color, reach, seconds, width = 3) { game.rings.push({ x, y, color, reach, life: seconds, span: seconds, width }); }
+function addLabel(x, y, text, color, size = 11, seconds = 0.8) {
+  if (game.labels.length > 28) game.labels.shift();
+  const half = textWidth(text, size) / 2 + 6;
+  game.labels.push({ x: clamp(x, half, world.width - half), y: clamp(y, 24, world.height - 16), text, color, size, life: seconds, span: seconds });
+}
+
+/* ---------- spawning ---------- */
+const pace = () => 1 + Math.min(game.wave, 22) * 0.022;
+function addEnemy(kind, x, y, options = {}) {
+  const size = options.size || 3, base = kind === 'rock' ? ROCK_SIZES[size] : KINDS[kind];
+  const bossTier = Math.floor(game.wave / 5);
+  const health = kind === 'warden' ? base.health + (bossTier - 1) * 60 : base.health;
+  const heading = random(0, TAU);
+  const enemy = {
+    kind, x, y, size, radius: base.radius, health, fullHealth: health, score: base.score, motes: base.motes, color: KINDS[kind].color,
+    vx: 0, vy: 0, angle: heading, spin: random(-1.3, 1.3), flash: 0, age: 0, seed: random(0, 100), clock: random(1.2, 2.4), charging: 0,
+    guard: 0, phase: 0, hitByWave: null, outline: null, ...options,
+  };
+  if (kind === 'rock') {
+    const speed = (150 - size * 28) * random(0.8, 1.25) * pace();
+    enemy.vx += Math.cos(heading) * speed; enemy.vy += Math.sin(heading) * speed;
+    enemy.outline = Array.from({ length: 7 + size * 2 }, (_, index, list) => ({ turn: index, reach: random(0.76, 1.12) }))
+      .map(({ turn, reach }, _, list) => [Math.cos(turn / list.length * TAU) * reach, Math.sin(turn / list.length * TAU) * reach]);
+  }
+  game.enemies.push(enemy);
+  return enemy;
+}
+function openPortal(kind, x, y, options) {
+  const isNew = !game.met.has(kind) && game.mode === 'playing';
+  game.met.add(kind);
+  game.portals.push({ kind, x, y, options, life: kind === 'warden' ? 2.2 : 0.95, span: kind === 'warden' ? 2.2 : 0.95, isNew });
+}
+function farPoint(isEdge) {
+  let best = null, bestDistance = -1;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const point = { x: random(50, world.width - 50), y: random(50, world.height - 50) };
+    if (isEdge && attempt % 2) point.x = pick([50, world.width - 50]);
+    if (isEdge && attempt % 2 === 0) point.y = pick([50, world.height - 50]);
+    const distance = Math.hypot(point.x - player.x, point.y - player.y);
+    if (distance > 300 && attempt > 1) return point;
+    if (distance > bestDistance) { best = point; bestDistance = distance; }
+  }
+  return best;
+}
+function spawnGroup({ kind, count }) {
+  const center = farPoint(kind !== 'splitter');
+  for (let index = 0; index < count; index++) {
+    const turn = index / count * TAU, spreadRadius = count > 1 ? 34 : 0;
+    openPortal(kind, clamp(center.x + Math.cos(turn) * spreadRadius, 24, world.width - 24), clamp(center.y + Math.sin(turn) * spreadRadius, 24, world.height - 24));
+  }
+  sound.effects.arrive(panOf(center.x));
+}
+function planWave(wave) {
+  if (wave % 5 === 0) return [{ kind: 'warden', count: 1 }];
+  const groups = [];
+  const add = (kind, total, packSize) => {
+    for (let left = Math.floor(total); left > 0; left -= packSize) groups.push({ kind, count: Math.min(left, packSize) });
+  };
+  add('rock', Math.min(2 + wave * 0.4, 6), 1);
+  add('dart', Math.min(3 + wave * 2.2, 34), wave < 3 ? 3 : 5);
+  if (wave >= 2) add('splitter', Math.min(1 + wave * 0.6, 10), wave > 6 ? 2 : 1);
+  if (wave >= 3) add('gunner', Math.min((wave - 1) * 0.6, 8), wave > 8 ? 2 : 1);
+  for (let index = groups.length - 1; index > 1; index--) {
+    const other = 1 + Math.floor(Math.random() * index);
+    [groups[index], groups[other]] = [groups[other], groups[index]];
+  }
+  return groups;
+}
+function startWave(wave) {
+  game.wave = wave; game.queue = planWave(wave); game.spawnClock = wave === 1 ? 0.35 : 0.9; game.waveSeconds = 0; game.intermission = 0;
+  const isBossWave = wave % 5 === 0;
+  game.banner = { text: isBossWave ? 'WARDEN INBOUND' : `WAVE ${wave}`, color: isBossWave ? COLOR.warden : COLOR.white, life: 1.9, span: 1.9 };
+  if (isBossWave) { sound.effects.alarm(); return; }
+  sound.effects.wave();
+}
+function updateWave(dt) {
+  if (game.intermission > 0) {
+    game.intermission -= dt;
+    if (game.intermission <= 0) startWave(game.wave + 1);
+    return;
+  }
+  game.waveSeconds += dt;
+  const alive = game.enemies.length + game.portals.length;
+  game.spawnClock -= dt * (alive < 3 ? 2.4 : 1);
+  if (game.queue.length && game.spawnClock <= 0 && alive < 14 + game.wave * 3) {
+    spawnGroup(game.queue.shift());
+    game.spawnClock = Math.max(0.65, 2.1 - game.wave * 0.09);
+  }
+  if (game.queue.length || game.enemies.length || game.portals.length) return;
+  game.intermission = 1.5;
+  const bonus = 250 * game.wave;
+  game.score += bonus;
+  game.banner = { text: `CLEAR +${bonus}`, color: COLOR.salvage, life: 1.4, span: 1.4 };
+  for (const mote of game.motes) mote.isHoming = true;
+}
+
+/* ---------- combat ---------- */
+function addKill(enemy, depth) {
+  game.chain++; game.longestChain = Math.max(game.longestChain, game.chain);
+  const level = levelForChain(game.chain);
+  if (level > game.multiplier) {
+    sound.effects.multiplier(level); game.multiplierPop = 1;
+    addLabel(player.x, player.y - 34, `x${level}`, COLOR.ship, 20, 1);
+  }
+  game.multiplier = level;
+  game.chainClock = chainSeconds();
+  const points = enemy.score * level;
+  game.score += points;
+  addLabel(enemy.x, enemy.y, String(points), enemy.color, 8 + Math.min(level, 6));
+  if (depth < 2) return;
+  game.deepestCascade = Math.max(game.deepestCascade, depth);
+  const bonus = depth * 50 * level;
+  game.score += bonus;
+  sound.effects.cascade(depth);
+  addLabel(enemy.x, enemy.y - 20, `CASCADE ${depth}`, COLOR.salvage, 11 + Math.min(depth, 6), 1);
+}
+const chainSeconds = () => Math.max(1.9, 3.3 - game.multiplier * 0.13);
+
+function destroyEnemy(enemy, depth) {
+  if (enemy.isDead) return;
+  enemy.isDead = true;
+  const { x, y, kind, color } = enemy, weight = clamp(enemy.radius / 45, 0.15, 1);
+  addKill(enemy, depth);
+  spray(x, y, color, 10 + weight * 34, 260 + weight * 260, { seconds: 0.55 + weight * 0.35, size: 2.2 });
+  spray(x, y, COLOR.white, 5 + weight * 10, 420, { seconds: 0.28 });
+  addRing(x, y, color, enemy.radius * 2.6 + 16, 0.32);
+  pushGrid(x, y, 260 + weight * 520, 90 + weight * 130);
+  shake(0.08 + weight * 0.2);
+  game.freeze = Math.max(game.freeze, weight > 0.4 ? 0.035 : 0.012);
+  sound.effects.burst(panOf(x), weight);
+
+  const shardCount = 3 + Math.min(game.multiplier, 7), offset = random(0, TAU);
+  for (let index = 0; index < shardCount && game.shards.length < 220; index++) {
+    const heading = offset + index / shardCount * TAU + random(-0.2, 0.2), speed = random(380, 520);
+    game.shards.push({ x, y, vx: Math.cos(heading) * speed, vy: Math.sin(heading) * speed, life: 0.3, depth: depth + 1, color });
+  }
+  for (let index = 0; index < enemy.motes && game.motes.length < 130; index++) {
+    const heading = random(0, TAU), speed = random(30, 150);
+    game.motes.push({ x, y, vx: Math.cos(heading) * speed, vy: Math.sin(heading) * speed, life: random(7, 9), isHoming: false });
+  }
+  if (kind === 'rock' && enemy.size > 1) {
+    const heading = random(0, TAU);
+    for (const side of [0, Math.PI]) addEnemy('rock', x + Math.cos(heading + side) * enemy.radius * 0.45, y + Math.sin(heading + side) * enemy.radius * 0.45, { size: enemy.size - 1, guard: 0.16, vx: Math.cos(heading + side) * 50, vy: Math.sin(heading + side) * 50 });
+  }
+  if (kind === 'splitter') {
+    for (let index = 0; index < 4; index++) {
+      const heading = offset + index * TAU / 4;
+      addEnemy('mite', x + Math.cos(heading) * 10, y + Math.sin(heading) * 10, { guard: 0.22, vx: Math.cos(heading) * 330, vy: Math.sin(heading) * 330 });
+    }
+  }
+  if (kind === 'warden') {
+    game.slowMotion = 0.9; shake(1); game.bullets.length = 0;
+    for (const [reach, seconds] of [[160, 0.5], [320, 0.8], [560, 1.1]]) addRing(x, y, COLOR.warden, reach, seconds, 6);
+    spray(x, y, COLOR.white, 90, 760, { seconds: 1.1, size: 3 });
+    pushGrid(x, y, 2200, 520);
+    sound.effects.bloom();
+    dropCapsule(x, y, player.hull < FULL_HULL ? 'repair' : 'shield');
+    return;
+  }
+  game.killsSinceCapsule++;
+  if (game.killsSinceCapsule >= game.capsuleAt) {
+    game.killsSinceCapsule = 0; game.capsuleAt = Math.round(random(16, 24));
+    dropCapsule(x, y);
+  }
+}
+function dropCapsule(x, y, forcedType) {
+  const choices = ['spread', 'rapid', 'spread', 'rapid'];
+  if (!player.isShielded) choices.push('shield');
+  if (player.hull < FULL_HULL) choices.push('repair', 'repair');
+  const type = forcedType || pick(choices);
+  game.capsules.push({ x: clamp(x, 40, world.width - 40), y: clamp(y, 40, world.height - 40), type, life: 12 });
+}
+function hurtEnemy(enemy, amount, depth, fromX, fromY, push) {
+  if (enemy.isDead || enemy.guard > 0) return false;
+  enemy.health -= amount; enemy.flash = 1;
+  const distance = Math.hypot(enemy.x - fromX, enemy.y - fromY) || 1, shove = push / Math.max(1, enemy.radius / 12);
+  enemy.vx += (enemy.x - fromX) / distance * shove; enemy.vy += (enemy.y - fromY) / distance * shove;
+  if (enemy.health <= 0) { destroyEnemy(enemy, depth); return true; }
+  sound.effects.hit(panOf(enemy.x));
+  return true;
+}
+function hurtPlayer(killer) {
+  if (!player.isAlive || player.invulnerable > 0) return;
+  shake(0.75); pushGrid(player.x, player.y, 1100, 260);
+  for (const bullet of game.bullets) if (Math.hypot(bullet.x - player.x, bullet.y - player.y) < 190) bullet.isDead = true;
+  for (const enemy of game.enemies) {
+    const distance = Math.hypot(enemy.x - player.x, enemy.y - player.y) || 1;
+    if (distance > 190 || enemy.kind === 'warden') continue;
+    enemy.vx += (enemy.x - player.x) / distance * 420; enemy.vy += (enemy.y - player.y) / distance * 420;
+  }
+  if (player.isShielded) {
+    player.isShielded = false; player.invulnerable = 1.1;
+    addRing(player.x, player.y, COLOR.rock, 130, 0.4, 5); spray(player.x, player.y, COLOR.rock, 30, 420);
+    sound.effects.shieldBreak();
+    return;
+  }
+  player.hull--; player.invulnerable = 1.9;
+  game.damageGlow = 1; game.freeze = 0.11;
+  game.chain = Math.floor(game.chain / 3); game.multiplier = levelForChain(game.chain);
+  addRing(player.x, player.y, COLOR.dart, 190, 0.5, 6);
+  spray(player.x, player.y, COLOR.ship, 40, 480, { seconds: 0.8, size: 2.6 });
+  sound.effects.damage();
+  if (player.hull > 0) { addLabel(player.x, player.y - 30, player.hull === 1 ? 'LAST HULL' : 'HULL HIT', COLOR.dart, 14, 1.1); return; }
+  player.isAlive = false; player.trail.length = 0; game.killer = killer;
+  game.mode = 'dying'; game.dyingClock = 1.7; shake(1);
+  spray(player.x, player.y, COLOR.white, 80, 700, { seconds: 1.4, size: 3 });
+  spray(player.x, player.y, COLOR.ship, 110, 520, { seconds: 1.8, size: 3 });
+  for (const reach of [120, 260, 460]) addRing(player.x, player.y, COLOR.ship, reach, 0.4 + reach / 500, 5);
+  pushGrid(player.x, player.y, 2400, 560);
+  sound.effects.destroyed();
+}
+function bloom() {
+  if (game.mode !== 'playing' || !player.isAlive) return;
+  if (player.charge < 100) { sound.effects.denied(); return; }
+  player.charge = 0; player.invulnerable = Math.max(player.invulnerable, 0.75);
+  game.waves.push({ x: player.x, y: player.y, radius: 10, reach: 330, isDead: false });
+  game.slowMotion = 0.28; shake(0.6);
+  spray(player.x, player.y, COLOR.salvage, 60, 720, { seconds: 0.6, size: 2.6 });
+  pushGrid(player.x, player.y, 1900, 420);
+  sound.effects.bloom();
+}
+
+/* ---------- simulation ---------- */
+function moveAxis() {
+  const has = (...codes) => codes.some((code) => input.keys.has(code));
+  const x = (has('KeyD', 'ArrowRight') ? 1 : 0) - (has('KeyA', 'ArrowLeft') ? 1 : 0);
+  const y = (has('KeyS', 'ArrowDown') ? 1 : 0) - (has('KeyW', 'ArrowUp') ? 1 : 0);
+  const length = Math.hypot(x, y) || 1;
+  return { x: x / length, y: y / length, isMoving: x !== 0 || y !== 0 };
+}
+function fire() {
+  const angles = player.spread > 0 ? [-0.17, 0, 0.17] : [0];
+  player.barrel *= -1; player.kick = 1;
+  for (const offset of angles) {
+    const heading = player.angle + offset + random(-0.012, 0.012), sideX = -Math.sin(player.angle) * 4.5 * player.barrel, sideY = Math.cos(player.angle) * 4.5 * player.barrel;
+    game.shots.push({ x: player.x + Math.cos(player.angle) * 17 + sideX, y: player.y + Math.sin(player.angle) * 17 + sideY, vx: Math.cos(heading) * 1020, vy: Math.sin(heading) * 1020, life: 0.95 });
+  }
+  spray(player.x + Math.cos(player.angle) * 20, player.y + Math.sin(player.angle) * 20, COLOR.ship, 2, 200, { angle: player.angle, arc: 1, seconds: 0.12 });
+  sound.effects.shot(panOf(player.x));
+}
+function updatePlayer(dt) {
+  if (!player.isAlive) return;
+  const axis = moveAxis(), drag = Math.exp(-(axis.isMoving ? 5.2 : 6.4) * dt);
+  player.vx = player.vx * drag + axis.x * 2050 * dt; player.vy = player.vy * drag + axis.y * 2050 * dt;
+  player.x += player.vx * dt; player.y += player.vy * dt;
+  if (player.x < 14 || player.x > world.width - 14) { player.vx *= -0.25; player.x = clamp(player.x, 14, world.width - 14); }
+  if (player.y < 14 || player.y > world.height - 14) { player.vy *= -0.25; player.y = clamp(player.y, 14, world.height - 14); }
+  const aimX = (input.pointerX - layout.arena.x) / layout.scale, aimY = (input.pointerY - layout.arena.y) / layout.scale;
+  if (Math.hypot(aimX - player.x, aimY - player.y) > 4) player.angle = Math.atan2(aimY - player.y, aimX - player.x);
+  player.thrust = lerp(player.thrust, axis.isMoving ? 1 : 0, 1 - Math.exp(-14 * dt));
+  if (axis.isMoving && Math.random() < dt * 60) spray(player.x - axis.x * 10, player.y - axis.y * 10, pick([COLOR.ship, COLOR.gunner]), 1, 190, { angle: Math.atan2(-axis.y, -axis.x), arc: 0.7, seconds: 0.35 });
+  player.trailClock -= dt;
+  if (player.trailClock <= 0) {
+    player.trailClock = 1 / 70; player.trail.push(player.x, player.y);
+    if (player.trail.length > 52) player.trail.splice(0, 2);
+  }
+  for (const timer of ['invulnerable', 'spread', 'rapid']) player[timer] = Math.max(0, player[timer] - dt);
+  player.kick *= Math.exp(-16 * dt);
+  player.fireClock = Math.max(player.fireClock - dt, input.isFiring ? -dt : 0);
+  if (input.isFiring && player.fireClock <= 0) { player.fireClock += player.rapid > 0 ? 0.062 : 0.105; fire(); }
+  addCharge(dt * 5.2);
+}
+function addCharge(amount) {
+  if (player.charge >= 100) return;
+  player.charge = Math.min(100, player.charge + amount);
+  if (player.charge >= 100) { sound.effects.bloomReady(); addRing(player.x, player.y, COLOR.salvage, 44, 0.4, 3); }
+}
+
+const steer = (enemy, heading, speed, grip, dt) => {
+  const blend = 1 - Math.exp(-grip * dt);
+  enemy.vx = lerp(enemy.vx, Math.cos(heading) * speed, blend); enemy.vy = lerp(enemy.vy, Math.sin(heading) * speed, blend);
+};
+function addBullet(x, y, heading, speed, killer, color) {
+  if (game.bullets.length < 160) game.bullets.push({ x, y, vx: Math.cos(heading) * speed, vy: Math.sin(heading) * speed, life: 6, killer, color });
+}
+const BEHAVIOR = {
+  rock(enemy, dt) {
+    enemy.angle += enemy.spin * dt;
+    const speed = Math.hypot(enemy.vx, enemy.vy), cruise = 190 - enemy.size * 32;
+    if (speed > cruise) { const drag = Math.exp(-1.6 * dt); enemy.vx *= drag; enemy.vy *= drag; }
+  },
+  dart(enemy, dt, toPlayer) {
+    steer(enemy, toPlayer.heading + Math.sin(enemy.age * 3 + enemy.seed) * 0.45, 178 * pace(), 2.7, dt);
+    enemy.angle = Math.atan2(enemy.vy, enemy.vx);
+  },
+  mite(enemy, dt, toPlayer) {
+    steer(enemy, toPlayer.heading + Math.sin(enemy.age * 5 + enemy.seed) * 1.05, 215 * pace(), 2.1, dt);
+    enemy.angle += 9 * dt;
+  },
+  splitter(enemy, dt, toPlayer) {
+    steer(enemy, toPlayer.heading, (70 + 45 * Math.sin(enemy.age * 2.6 + enemy.seed)) * pace(), 1.7, dt);
+    enemy.angle += 0.9 * dt;
+  },
+  gunner(enemy, dt, toPlayer) {
+    const side = enemy.seed > 50 ? 1.35 : -1.35, isClose = toPlayer.distance < 250;
+    const heading = toPlayer.heading + (isClose ? Math.PI - side * 0.5 : toPlayer.distance > 380 ? side * 0.3 : side);
+    steer(enemy, heading, enemy.charging > 0 ? 22 : 105 * pace(), 2.6, dt);
+    enemy.angle += angleDelta(enemy.angle, toPlayer.heading) * (1 - Math.exp(-7 * dt));
+    if (enemy.charging > 0) {
+      enemy.charging -= dt;
+      if (enemy.charging > 0) return;
+      for (const offset of game.wave > 7 ? [-0.2, 0, 0.2] : [0]) addBullet(enemy.x + Math.cos(enemy.angle) * 20, enemy.y + Math.sin(enemy.angle) * 20, enemy.angle + offset, 255, KINDS.gunner.killer, COLOR.gunner);
+      enemy.vx -= Math.cos(enemy.angle) * 170; enemy.vy -= Math.sin(enemy.angle) * 170;
+      sound.effects.enemyShot(panOf(enemy.x)); enemy.clock = random(1.4, 2.5);
+      return;
+    }
+    enemy.clock -= dt;
+    if (enemy.clock <= 0 && player.isAlive) { enemy.charging = 0.6; sound.effects.charge(panOf(enemy.x)); }
+  },
+  warden(enemy, dt, toPlayer) {
+    const isEnraged = enemy.health < enemy.fullHealth * 0.4;
+    steer(enemy, toPlayer.heading + Math.sin(enemy.age * 0.6) * 1.2, isEnraged ? 72 : 48, 1.1, dt);
+    enemy.angle += (isEnraged ? 1.1 : 0.6) * dt;
+    enemy.phase = (enemy.phase + dt) % 9;
+    enemy.clock -= dt;
+    if (!player.isAlive) return;
+    const isSpiral = enemy.phase > 1 && enemy.phase < 4.2, isFan = enemy.phase > 5.6 && enemy.phase < 7.6;
+    enemy.charging = isSpiral || isFan ? 1 : 0;
+    if (enemy.phase < dt) for (let index = 0; index < 3; index++) openPortal('dart', clamp(enemy.x + Math.cos(index * TAU / 3) * 120, 24, world.width - 24), clamp(enemy.y + Math.sin(index * TAU / 3) * 120, 24, world.height - 24));
+    if (enemy.clock > 0) return;
+    if (isSpiral) {
+      const arms = isEnraged ? 4 : 3;
+      for (let index = 0; index < arms; index++) addBullet(enemy.x, enemy.y, enemy.age * 1.5 + index * TAU / arms, 165, KINDS.warden.killer, COLOR.warden);
+      enemy.clock = 0.17; sound.effects.enemyShot(panOf(enemy.x));
+    }
+    if (isFan) {
+      for (let index = -2; index <= 2; index++) addBullet(enemy.x, enemy.y, toPlayer.heading + index * 0.24, 235, KINDS.warden.killer, COLOR.warden);
+      enemy.clock = isEnraged ? 0.55 : 0.8; sound.effects.enemyShot(panOf(enemy.x));
+    }
+  },
+};
+function updateEnemies(dt) {
+  const { enemies } = game;
+  for (const enemy of enemies) {
+    enemy.age += dt; enemy.guard = Math.max(0, enemy.guard - dt); enemy.flash *= Math.exp(-15 * dt);
+    const targetX = player.isAlive ? player.x : world.width * (0.5 + 0.4 * Math.sin(enemy.seed + game.time * 0.4)), targetY = player.isAlive ? player.y : world.height * (0.5 + 0.4 * Math.cos(enemy.seed * 2 + game.time * 0.3));
+    BEHAVIOR[enemy.kind](enemy, dt, { heading: Math.atan2(targetY - enemy.y, targetX - enemy.x), distance: Math.hypot(targetX - enemy.x, targetY - enemy.y) });
+    enemy.x += enemy.vx * dt; enemy.y += enemy.vy * dt;
+    const margin = enemy.radius * 0.9;
+    if (enemy.x < margin || enemy.x > world.width - margin) { enemy.vx = Math.abs(enemy.vx) * (enemy.x < margin ? 1 : -1); enemy.x = clamp(enemy.x, margin, world.width - margin); }
+    if (enemy.y < margin || enemy.y > world.height - margin) { enemy.vy = Math.abs(enemy.vy) * (enemy.y < margin ? 1 : -1); enemy.y = clamp(enemy.y, margin, world.height - margin); }
+  }
+  for (let index = 0; index < enemies.length; index++) {
+    const enemy = enemies[index];
+    if (enemy.kind === 'rock' || enemy.kind === 'warden') continue;
+    for (let other = index + 1; other < enemies.length; other++) {
+      const neighbor = enemies[other];
+      if (neighbor.kind === 'rock' || neighbor.kind === 'warden') continue;
+      const offsetX = neighbor.x - enemy.x, offsetY = neighbor.y - enemy.y, gap = (enemy.radius + neighbor.radius) * 1.15, squared = offsetX * offsetX + offsetY * offsetY;
+      if (squared > gap * gap || squared === 0) continue;
+      const distance = Math.sqrt(squared), shove = (gap - distance) / distance * 7 * dt;
+      enemy.x -= offsetX * shove; enemy.y -= offsetY * shove; neighbor.x += offsetX * shove; neighbor.y += offsetY * shove;
+    }
+  }
+  if (!player.isAlive) return;
+  for (const enemy of enemies) {
+    if (enemy.isDead || enemy.guard > 0 || Math.hypot(enemy.x - player.x, enemy.y - player.y) > enemy.radius * 0.88 + player.radius) continue;
+    if (player.invulnerable > 0) continue;
+    hurtPlayer(KINDS[enemy.kind].killer);
+    hurtEnemy(enemy, 3, 0, player.x, player.y, 200);
+    return;
+  }
+}
+function updateProjectiles(dt) {
+  const isOutside = (body) => body.x < 0 || body.y < 0 || body.x > world.width || body.y > world.height;
+  for (const list of [game.shots, game.shards]) {
+    const isShot = list === game.shots;
+    for (const round of list) {
+      round.x += round.vx * dt; round.y += round.vy * dt; round.life -= dt;
+      if (round.life <= 0) { round.isDead = true; continue; }
+      if (isOutside(round)) {
+        round.isDead = true;
+        if (isShot) spray(clamp(round.x, 1, world.width - 1), clamp(round.y, 1, world.height - 1), COLOR.ship, 3, 160, { seconds: 0.2 });
+        continue;
+      }
+      for (const enemy of game.enemies) {
+        const reach = enemy.radius + 5, offsetX = enemy.x - round.x, offsetY = enemy.y - round.y;
+        if (offsetX * offsetX + offsetY * offsetY > reach * reach) continue;
+        if (!hurtEnemy(enemy, 1, isShot ? 0 : round.depth, round.x - round.vx * 0.02, round.y - round.vy * 0.02, isShot ? 60 : 25)) continue;
+        round.isDead = true;
+        spray(round.x, round.y, isShot ? COLOR.ship : round.color, 4, 300, { angle: Math.atan2(-round.vy, -round.vx), arc: 1.6, seconds: 0.2 });
+        break;
+      }
+    }
+  }
+  for (const bullet of game.bullets) {
+    bullet.x += bullet.vx * dt; bullet.y += bullet.vy * dt; bullet.life -= dt;
+    if (bullet.life <= 0 || isOutside(bullet)) { bullet.isDead = true; continue; }
+    if (!player.isAlive || Math.hypot(bullet.x - player.x, bullet.y - player.y) > player.radius + 5 || player.invulnerable > 0) continue;
+    bullet.isDead = true; hurtPlayer(bullet.killer);
+  }
+  for (const wave of game.waves) {
+    wave.radius += (wave.reach * 1.12 - wave.radius) * (1 - Math.exp(-7 * dt));
+    for (const enemy of game.enemies) {
+      if (enemy.hitByWave === wave || Math.hypot(enemy.x - wave.x, enemy.y - wave.y) > wave.radius + enemy.radius) continue;
+      if (hurtEnemy(enemy, enemy.kind === 'warden' ? 16 : 6, 1, wave.x, wave.y, 480)) enemy.hitByWave = wave;
+    }
+    for (const bullet of game.bullets) {
+      if (bullet.isDead || Math.hypot(bullet.x - wave.x, bullet.y - wave.y) > wave.radius) continue;
+      bullet.isDead = true; game.motes.push({ x: bullet.x, y: bullet.y, vx: 0, vy: 0, life: 6, isHoming: true });
+    }
+    if (wave.radius >= wave.reach) wave.isDead = true;
+  }
+}
+function updatePickups(dt) {
+  for (const mote of game.motes) {
+    mote.life -= dt;
+    const offsetX = player.x - mote.x, offsetY = player.y - mote.y, distance = Math.hypot(offsetX, offsetY) || 1;
+    const drag = Math.exp(-2.4 * dt); mote.vx *= drag; mote.vy *= drag;
+    if (player.isAlive && (distance < 125 || mote.isHoming)) {
+      mote.isHoming = true;
+      const pull = 2300 * dt; mote.vx += offsetX / distance * pull; mote.vy += offsetY / distance * pull;
+    }
+    mote.x += mote.vx * dt; mote.y += mote.vy * dt;
+    if (mote.life <= 0) mote.isDead = true;
+    if (!player.isAlive || distance > 22) continue;
+    mote.isDead = true;
+    game.salvageStreak++; game.salvageClock = 0.6;
+    game.score += 10 * game.multiplier;
+    if (game.chain) game.chainClock = Math.min(chainSeconds(), game.chainClock + 0.25);
+    addCharge(1.8); sound.effects.salvage(game.salvageStreak, panOf(player.x));
+  }
+  for (const capsule of game.capsules) {
+    capsule.life -= dt;
+    if (capsule.life <= 0) capsule.isDead = true;
+    if (!player.isAlive) continue;
+    const offsetX = player.x - capsule.x, offsetY = player.y - capsule.y, distance = Math.hypot(offsetX, offsetY) || 1;
+    if (distance < 90) { capsule.x += offsetX / distance * 190 * dt; capsule.y += offsetY / distance * 190 * dt; }
+    if (distance > 30) continue;
+    capsule.isDead = true;
+    const powerup = POWERUPS[capsule.type];
+    if (powerup.seconds) player[capsule.type] = powerup.seconds;
+    if (capsule.type === 'shield') player.isShielded = true;
+    if (capsule.type === 'repair') player.hull = Math.min(FULL_HULL, player.hull + 1);
+    addLabel(player.x, player.y - 32, powerup.label, powerup.color, 16, 1.2);
+    addRing(player.x, player.y, powerup.color, 80, 0.4, 4); spray(player.x, player.y, powerup.color, 24, 320);
+    sound.effects.powerup();
+  }
+}
+function updatePortals(dt) {
+  for (const portal of game.portals) {
+    portal.life -= dt;
+    if (portal.life > 0) continue;
+    portal.isDead = true;
+    addEnemy(portal.kind, portal.x, portal.y, portal.options);
+    spray(portal.x, portal.y, KINDS[portal.kind].color, 8, 200, { seconds: 0.3 });
+    pushGrid(portal.x, portal.y, 200, 90);
+  }
+}
+function simulate(dt) {
+  game.time += dt;
+  if (game.mode === 'playing') {
+    updateWave(dt);
+    game.salvageClock -= dt;
+    if (game.salvageClock <= 0) game.salvageStreak = 0;
+    if (game.chain && game.intermission <= 0) {
+      game.chainClock -= dt;
+      if (game.chainClock <= 0) {
+        if (game.multiplier > 2) { sound.effects.chainLost(); addLabel(player.x, player.y - 28, 'CHAIN LOST', COLOR.dim, 11, 1); }
+        game.chain = 0; game.multiplier = 1;
+      }
+    }
+  }
+  updatePlayer(dt); updatePortals(dt); updateEnemies(dt); updateProjectiles(dt); updatePickups(dt);
+  for (const list of [game.enemies, game.shots, game.shards, game.bullets, game.motes, game.capsules, game.portals, game.waves]) sweep(list);
+}
+function updateEffects(dt) {
+  const drag = Math.exp(-2.8 * dt);
+  for (const particle of game.particles) {
+    particle.life -= dt; particle.x += particle.vx * dt; particle.y += particle.vy * dt; particle.vx *= drag; particle.vy *= drag;
+    if (particle.x < 0 || particle.x > world.width) particle.vx *= -0.6;
+    if (particle.y < 0 || particle.y > world.height) particle.vy *= -0.6;
+    if (particle.life <= 0) particle.isDead = true;
+  }
+  for (const list of [game.rings, game.labels]) for (const item of list) { item.life -= dt; if (item.life <= 0) item.isDead = true; }
+  for (const label of game.labels) label.y -= 26 * dt;
+  for (const list of [game.particles, game.rings, game.labels]) sweep(list);
+  for (const shot of game.shots) pushGrid(shot.x, shot.y, 900 * dt, 52);
+  if (player.isAlive) pushGrid(player.x, player.y, 1500 * dt, 80);
+  for (const wave of game.waves) pushGrid(wave.x, wave.y, 2600 * dt, wave.radius + 60);
+  updateGrid(dt);
+}
+
+/* ---------- drawing ---------- */
+function strokeGlow(g, color, width, fillAlpha = 0.16) {
+  g.fillStyle = COLOR.void; g.globalAlpha = 0.82; g.fill();
+  g.fillStyle = color; g.globalAlpha = fillAlpha; g.fill();
+  g.globalAlpha = 1; g.strokeStyle = color; g.lineWidth = width; g.stroke();
+}
+function tracePoints(g, points) {
+  g.beginPath();
+  points.forEach(([x, y], index) => { if (index === 0) { g.moveTo(x, y); return; } g.lineTo(x, y); });
+  g.closePath();
+}
+const tracePolygon = (g, sides, radius, turn = 0) => tracePoints(g, Array.from({ length: sides }, (_, index) => [Math.cos(turn + index / sides * TAU) * radius, Math.sin(turn + index / sides * TAU) * radius]));
+
+const PORTRAIT = {
+  rock(g, enemy, color, fill) {
+    tracePoints(g, enemy.outline.map(([x, y]) => [x * enemy.radius, y * enemy.radius])); strokeGlow(g, color, 2.4, fill);
+    if (enemy.size < 2) return;
+    g.globalAlpha = 0.5; g.lineWidth = 1.4; g.beginPath();
+    g.moveTo(enemy.outline[1][0] * enemy.radius, enemy.outline[1][1] * enemy.radius); g.lineTo(-enemy.radius * 0.1, enemy.radius * 0.12);
+    g.lineTo(enemy.outline[5][0] * enemy.radius, enemy.outline[5][1] * enemy.radius); g.stroke(); g.globalAlpha = 1;
+  },
+  dart(g, enemy, color, fill) {
+    tracePoints(g, [[17, 0], [-10, 11], [-4, 0], [-10, -11]]); strokeGlow(g, color, 2.6, fill + 0.12);
+  },
+  mite(g, enemy, color, fill) { tracePolygon(g, 3, 10); strokeGlow(g, color, 2.3, fill + 0.2); },
+  splitter(g, enemy, color, fill) {
+    const swell = 1 + Math.sin(enemy.age * 5.2 + enemy.seed) * 0.06;
+    tracePolygon(g, 6, enemy.radius * 1.1 * swell); strokeGlow(g, color, 2.6, fill);
+    for (let index = 0; index < 4; index++) {
+      const turn = index * TAU / 4;
+      g.save(); g.translate(Math.cos(turn) * 8.5, Math.sin(turn) * 8.5); g.rotate(-enemy.age * 3); tracePolygon(g, 3, 5); g.lineWidth = 1.7; g.stroke(); g.restore();
+    }
+  },
+  gunner(g, enemy, color, fill) {
+    tracePoints(g, [[13, -15], [5, -5], [5, 5], [13, 15], [-9, 13], [-17, 0], [-9, -13]]); strokeGlow(g, color, 2.6, fill);
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(21, 0); g.lineWidth = 3.4; g.stroke();
+    if (enemy.charging <= 0) return;
+    const progress = 1 - enemy.charging / 0.6;
+    g.beginPath(); g.arc(24, 0, 3 + progress * 6, 0, TAU); g.fillStyle = COLOR.white; g.fill();
+    g.globalAlpha = 0.25 + progress * 0.4; g.setLineDash([5, 9]); g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(34, 0); g.lineTo(230, 0); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  },
+  warden(g, enemy, color, fill) {
+    const { radius } = enemy, damage = 1 - enemy.health / enemy.fullHealth;
+    tracePolygon(g, 8, radius * 0.72, -enemy.angle * 2); strokeGlow(g, color, 3, fill);
+    g.lineWidth = 7;
+    for (let index = 0; index < 6; index++) { g.beginPath(); g.arc(0, 0, radius * 1.02, index * TAU / 6, index * TAU / 6 + 0.72); g.stroke(); }
+    g.beginPath(); g.arc(0, 0, radius * (0.24 + damage * 0.18 + Math.sin(enemy.age * 7) * 0.03), 0, TAU);
+    g.fillStyle = enemy.charging ? COLOR.white : COLOR.dart; g.fill();
+  },
+};
+function drawBackdrop(g) {
+  const { width, height, arena, scale } = layout;
+  g.fillStyle = COLOR.void; g.fillRect(0, 0, width, height);
+  const wash = g.createRadialGradient(arena.x + player.x * scale, arena.y + player.y * scale, 0, width / 2, height / 2, Math.max(width, height) * 0.7);
+  wash.addColorStop(0, '#111a3c'); wash.addColorStop(1, COLOR.void);
+  g.fillStyle = wash; g.fillRect(arena.x, arena.y, arena.width, arena.height);
+}
+function drawGrid(g) {
+  const { columns, rows, gapX, gapY, nodes } = grid;
+  const xOf = (column, row) => column * gapX + nodes[(row * columns + column) * 4], yOf = (column, row) => row * gapY + nodes[(row * columns + column) * 4 + 1];
+  g.beginPath();
+  for (let row = 1; row < rows - 1; row++) { g.moveTo(xOf(0, row), yOf(0, row)); for (let column = 1; column < columns; column++) g.lineTo(xOf(column, row), yOf(column, row)); }
+  for (let column = 1; column < columns - 1; column++) { g.moveTo(xOf(column, 0), yOf(column, 0)); for (let row = 1; row < rows; row++) g.lineTo(xOf(column, row), yOf(column, row)); }
+  g.strokeStyle = COLOR.grid; g.lineWidth = 1; g.globalAlpha = 0.62 + game.beat * 0.25; g.stroke();
+  g.beginPath();
+  for (let row = 1; row < rows - 1; row++) {
+    for (let column = 1; column < columns - 1; column++) {
+      const node = (row * columns + column) * 4;
+      if (Math.abs(nodes[node]) + Math.abs(nodes[node + 1]) < 5) continue;
+      g.moveTo(xOf(column - 1, row), yOf(column - 1, row)); g.lineTo(xOf(column, row), yOf(column, row)); g.lineTo(xOf(column, row - 1), yOf(column, row - 1));
+    }
+  }
+  g.strokeStyle = COLOR.gridHot; g.globalAlpha = 0.6; g.lineWidth = 1.3; g.stroke(); g.globalAlpha = 1;
+}
+function drawShip(g) {
+  if (!player.isAlive) return;
+  const { trail } = player;
+  g.strokeStyle = COLOR.ship;
+  for (let index = 2; index < trail.length; index += 2) {
+    const age = index / trail.length;
+    g.globalAlpha = age * age * 0.55; g.lineWidth = age * 7;
+    g.beginPath(); g.moveTo(trail[index - 2], trail[index - 1]); g.lineTo(trail[index], trail[index + 1]); g.stroke();
+  }
+  g.globalAlpha = 1;
+  if (player.invulnerable > 0 && Math.floor(game.time * 14) % 2) g.globalAlpha = 0.35;
+  const visibility = g.globalAlpha;
+  g.save(); g.translate(player.x - Math.cos(player.angle) * player.kick * 3, player.y - Math.sin(player.angle) * player.kick * 3); g.rotate(player.angle);
+  tracePoints(g, [[20, 0], [-12, 13], [-6, 4], [-10, 0], [-6, -4], [-12, -13]]);
+  g.fillStyle = '#1c2408'; g.fill(); g.strokeStyle = COLOR.ship; g.lineWidth = 2.8; g.stroke();
+  g.beginPath(); g.arc(3, 0, 3.2, 0, TAU); g.fillStyle = COLOR.white; g.fill();
+  if (player.thrust > 0.05) {
+    g.globalAlpha = visibility * player.thrust; g.beginPath(); g.moveTo(-10, -4); g.lineTo(-17 - random(2, 10) * player.thrust, 0); g.lineTo(-10, 4);
+    g.strokeStyle = COLOR.gunner; g.lineWidth = 2.4; g.stroke();
+  }
+  g.restore();
+  g.globalAlpha = 1;
+  if (!player.isShielded) return;
+  g.strokeStyle = COLOR.rock; g.lineWidth = 2.6; g.beginPath(); g.arc(player.x, player.y, 27 + Math.sin(game.time * 6), 0, TAU); g.stroke();
+}
+function drawPortals(g) {
+  for (const portal of game.portals) {
+    const progress = 1 - portal.life / portal.span, { color, name } = KINDS[portal.kind], reach = portal.kind === 'warden' ? 80 : 26;
+    g.strokeStyle = color; g.lineWidth = 2; g.globalAlpha = 0.35 + progress * 0.65;
+    g.save(); g.translate(portal.x, portal.y); g.rotate(progress * 2.5);
+    for (let index = 0; index < 4; index++) { g.beginPath(); g.arc(0, 0, reach * (1.7 - progress), index * TAU / 4, index * TAU / 4 + 0.5 + progress); g.stroke(); }
+    g.restore(); g.globalAlpha = 1;
+    if (portal.isNew) drawText(g, name, clamp(portal.x, 70, world.width - 70), portal.y - reach - 30 < 10 ? portal.y + reach + 20 : portal.y - reach - 30, 12, { align: 0.5, color });
+  }
+}
+function drawPickups(g) {
+  g.strokeStyle = COLOR.salvage; g.lineWidth = 2; g.beginPath();
+  for (const mote of game.motes) {
+    if (mote.life < 2 && Math.floor(mote.life * 9) % 2) continue;
+    const size = 4 + Math.sin(game.time * 9 + mote.x) * 0.9;
+    g.moveTo(mote.x, mote.y - size); g.lineTo(mote.x + size, mote.y); g.lineTo(mote.x, mote.y + size); g.lineTo(mote.x - size, mote.y); g.closePath();
+  }
+  g.stroke();
+  for (const capsule of game.capsules) {
+    if (capsule.life < 3 && Math.floor(capsule.life * 7) % 2) continue;
+    const { label, color } = POWERUPS[capsule.type], bob = 1 + Math.sin(game.time * 5) * 0.06;
+    g.save(); g.translate(capsule.x, capsule.y); g.scale(bob, bob);
+    g.beginPath(); g.rect(-15, -15, 30, 30); strokeGlow(g, color, 2.6, 0.25);
+    drawText(g, label[0] === 'S' ? label.slice(0, 2) : label[0], 0, -6, 12, { align: 0.5 }); g.restore();
+    drawText(g, label, capsule.x, capsule.y + 23, 8, { align: 0.5, color });
+  }
+}
+function drawRounds(g) {
+  g.lineCap = 'round';
+  for (const [width, color] of [[5, COLOR.ship], [2, COLOR.white]]) {
+    g.beginPath(); for (const shot of game.shots) { g.moveTo(shot.x, shot.y); g.lineTo(shot.x - shot.vx * 0.019, shot.y - shot.vy * 0.019); }
+    g.lineWidth = width; g.strokeStyle = color; g.stroke();
+  }
+  g.lineWidth = 2.6;
+  for (const shard of game.shards) {
+    g.globalAlpha = clamp(shard.life / 0.15, 0, 1); g.strokeStyle = shard.color;
+    g.beginPath(); g.moveTo(shard.x, shard.y); g.lineTo(shard.x - shard.vx * 0.03, shard.y - shard.vy * 0.03); g.stroke();
+  }
+  g.globalAlpha = 1;
+  for (const bullet of game.bullets) {
+    g.beginPath(); g.arc(bullet.x, bullet.y, 6.5 + Math.sin(game.time * 20 + bullet.x) * 0.8, 0, TAU); g.fillStyle = bullet.color; g.fill();
+    g.beginPath(); g.arc(bullet.x, bullet.y, 3, 0, TAU); g.fillStyle = COLOR.white; g.fill();
+  }
+}
+function drawEffects(g) {
+  for (const particle of game.particles) {
+    const age = particle.life / particle.span;
+    g.globalAlpha = Math.min(1, age * 1.6); g.strokeStyle = particle.color; g.lineWidth = particle.size * (0.4 + age * 0.6);
+    g.beginPath(); g.moveTo(particle.x, particle.y); g.lineTo(particle.x - particle.vx * 0.035 - 0.1, particle.y - particle.vy * 0.035); g.stroke();
+  }
+  for (const ring of game.rings) {
+    const age = ring.life / ring.span;
+    g.globalAlpha = age; g.strokeStyle = ring.color; g.lineWidth = ring.width * age + 0.3;
+    g.beginPath(); g.arc(ring.x, ring.y, ring.reach * (1 - age * age * age), 0, TAU); g.stroke();
+  }
+  for (const wave of game.waves) {
+    const fade = clamp(1.15 - wave.radius / wave.reach, 0.1, 1);
+    g.globalAlpha = fade; g.strokeStyle = COLOR.salvage; g.lineWidth = 4 + fade * 12; g.beginPath(); g.arc(wave.x, wave.y, wave.radius, 0, TAU); g.stroke();
+    g.strokeStyle = COLOR.white; g.lineWidth = 2.5; g.stroke();
+  }
+  g.globalAlpha = 1;
+  for (const label of game.labels) drawText(g, label.text, label.x, label.y - label.size, label.size, { align: 0.5, color: label.color, alpha: Math.min(1, label.life / label.span * 2) });
+}
+function drawHud(g) {
+  const { width, height, ui } = layout, pad = 16 * ui, low = height - 36 * ui;
+  drawText(g, Math.round(game.shownScore).toLocaleString('en-US'), pad, 13 * ui, 20 * ui);
+  drawText(g, `BEST ${Math.max(game.best, game.score).toLocaleString('en-US')}`, pad, 39 * ui, 8 * ui, { color: COLOR.dim });
+  drawText(g, `WAVE ${game.wave}`, width / 2, 13 * ui, 15 * ui, { align: 0.5 });
+  const boss = game.enemies.find((enemy) => enemy.kind === 'warden');
+  const hostiles = game.enemies.length + game.portals.length + game.queue.reduce((total, group) => total + group.count, 0);
+  if (!boss) drawText(g, `${hostiles} HOSTILE`, width / 2, 36 * ui, 8 * ui, { align: 0.5, color: COLOR.dim });
+  if (boss) {
+    const bar = 150 * ui; g.fillStyle = '#2a2050'; g.fillRect(width / 2 - bar / 2, 36 * ui, bar, 7 * ui);
+    g.fillStyle = COLOR.warden; g.fillRect(width / 2 - bar / 2, 36 * ui, bar * clamp(boss.health / boss.fullHealth, 0, 1), 7 * ui);
+  }
+  const hullRight = width - 52 - 6 * ui;
+  for (let index = 0; index < FULL_HULL; index++) {
+    const isFull = index < player.hull, x = hullRight - (FULL_HULL - index) * 21 * ui, isWarning = player.hull === 1 && isFull && Math.floor(game.time * 5) % 2;
+    tracePoints(g, [[x + 8 * ui, 13 * ui], [x + 16 * ui, 33 * ui], [x + 8 * ui, 28 * ui], [x, 33 * ui]]);
+    g.strokeStyle = isFull ? (player.hull === 1 ? COLOR.dart : COLOR.ship) : '#3a4672'; g.lineWidth = 1.8 * ui; g.stroke();
+    if (isFull && !isWarning) { g.fillStyle = g.strokeStyle; g.fill(); }
+  }
+
+  const heat = game.multiplier > 6 ? COLOR.dart : game.multiplier > 3 ? COLOR.gunner : COLOR.ship, size = (20 + game.multiplierPop * 7) * ui;
+  drawText(g, `x${game.multiplier}`, pad, low + 10 * ui - size / 2, size, { color: game.chain ? heat : '#53608f' });
+  const chainLeft = pad + 58 * ui, chainWidth = 96 * ui;
+  g.fillStyle = '#1b2547'; g.fillRect(chainLeft, low + 13 * ui, chainWidth, 6 * ui);
+  g.fillStyle = heat; g.fillRect(chainLeft, low + 13 * ui, game.chain ? chainWidth * clamp(game.chainClock / chainSeconds(), 0, 1) : 0, 6 * ui);
+  const nextAt = chainForLevel(game.multiplier + 1);
+  drawText(g, game.multiplier < MAX_MULTIPLIER ? `CHAIN ${game.chain}/${nextAt}` : `CHAIN ${game.chain}`, chainLeft, low, 8 * ui, { color: game.chain ? COLOR.white : COLOR.dim });
+
+  const meter = Math.min(210 * ui, width * 0.3), left = width / 2 - meter / 2, isReady = player.charge >= 100;
+  g.fillStyle = '#10302f'; g.fillRect(left, low + 13 * ui, meter, 7 * ui);
+  g.fillStyle = isReady ? (game.beat > 0.4 ? COLOR.white : COLOR.salvage) : '#2a9c81'; g.fillRect(left, low + 13 * ui, meter * player.charge / 100, 7 * ui);
+  drawText(g, isReady ? 'BLOOM READY - SPACE' : 'BLOOM', width / 2, low, 8 * ui, { align: 0.5, color: isReady ? COLOR.salvage : COLOR.dim });
+
+  let slot = 0;
+  for (const type of ['spread', 'rapid']) {
+    if (player[type] <= 0) continue;
+    const { label, color, seconds } = POWERUPS[type], right = width - pad - slot * 74 * ui, bar = 60 * ui;
+    drawText(g, label, right, low, 8 * ui, { align: 1, color });
+    g.fillStyle = color; g.fillRect(right - bar * player[type] / seconds, low + 13 * ui, bar * player[type] / seconds, 6 * ui);
+    slot++;
+  }
+}
+function drawTitleBlock(g, lines, top, maxWidth, maxHeight) {
+  const widths = lines.map(({ text }) => textWidth(text, 1));
+  const gap = 0.16, fitHeights = widths.map((unit) => maxWidth / unit), total = fitHeights.reduce((sum, value) => sum + value, 0) * (1 + gap) - fitHeights[lines.length - 1] * gap;
+  const fit = Math.min(1, maxHeight / total);
+  let y = top;
+  lines.forEach(({ text, color }, index) => {
+    const size = fitHeights[index] * fit;
+    drawText(g, text, layout.width / 2, y, size, { align: 0.5, color, weight: 0.13 });
+    drawText(g, text, layout.width / 2, y, size, { align: 0.5, color: COLOR.void, weight: 0.045 });
+    y += size * (1 + gap);
+  });
+}
+const titleArea = () => {
+  const { width, height, ui } = layout, top = height * 0.11 + 12 * ui;
+  return { top, maxWidth: Math.min(width * 0.74, 760), maxHeight: height * (game.mode === 'over' ? 0.33 : 0.37) };
+};
+function drawOverlay(g) {
+  const { width, height, ui } = layout, { top, maxWidth, maxHeight } = titleArea();
+  if (game.mode === 'menu') { drawTitleBlock(g, [{ text: 'KESSLER', color: COLOR.rock }, { text: 'BLOOM', color: COLOR.ship }], top, maxWidth, maxHeight); return; }
+  if (game.mode === 'paused') { drawTitleBlock(g, [{ text: 'PAUSED', color: COLOR.ship }], top + maxHeight * 0.4, maxWidth * 0.55, maxHeight * 0.5); return; }
+  if (game.mode === 'over') {
+    drawText(g, game.isNewBest ? 'NEW BEST' : 'GAME OVER', width / 2, top, 22 * ui, { align: 0.5, color: game.isNewBest ? COLOR.salvage : COLOR.dart });
+    const scoreText = Math.round(game.shownScore).toLocaleString('en-US'), size = Math.min(maxWidth / textWidth(scoreText, 1), maxHeight - 46 * ui);
+    drawText(g, scoreText, width / 2, top + 42 * ui, size, { align: 0.5, color: COLOR.ship, weight: 0.13 });
+    return;
+  }
+  if (!game.banner) return;
+  const age = 1 - game.banner.life / game.banner.span, enter = 1 - (1 - clamp(age * 6, 0, 1)) ** 3;
+  drawText(g, game.banner.text, width / 2, height * 0.27 - (1 - enter) * 24, Math.min(34 * ui, width * 0.75 / textWidth(game.banner.text, 1)), { align: 0.5, color: game.banner.color, alpha: Math.min(enter, clamp((1 - age) * 5, 0, 1)) });
+}
+function render() {
+  const { ratio, arena, scale, width, height, ui } = layout, isMenuLike = game.mode === 'menu' || game.mode === 'over' || game.mode === 'paused';
+  const jolt = game.trauma * game.trauma * 13 * motionScale, joltX = jolt * Math.sin(performance.now() * 0.071), joltY = jolt * Math.cos(performance.now() * 0.093);
+  const useScreen = (g) => g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const useWorld = (g) => g.setTransform(ratio * scale, 0, 0, ratio * scale, (arena.x + joltX) * ratio, (arena.y + joltY) * ratio);
+
+  screen2d.globalCompositeOperation = 'source-over';
+  useScreen(screen2d); drawBackdrop(screen2d);
+  useWorld(screen2d); drawGrid(screen2d);
+
+  const g = glow2d;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, glowLayer.width, glowLayer.height);
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  useWorld(g);
+  g.strokeStyle = game.damageGlow > 0.1 ? COLOR.dart : COLOR.rock; g.lineWidth = 2 + game.beat * 2.5; g.strokeRect(0, 0, world.width, world.height);
+  g.globalAlpha = 1;
+  drawPortals(g); drawPickups(g);
+  for (const enemy of game.enemies) {
+    g.save(); g.translate(enemy.x, enemy.y); g.rotate(enemy.angle);
+    const swell = (1 + enemy.flash * 0.14) * Math.min(1, 0.4 + enemy.age * 5); g.scale(swell, swell);
+    PORTRAIT[enemy.kind](g, enemy, enemy.flash > 0.35 ? COLOR.white : enemy.color, 0.14 + enemy.flash * 0.7); g.restore();
+  }
+  drawShip(g); drawRounds(g); drawEffects(g);
+  useScreen(g);
+  if (isMenuLike) { g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(6,9,19,.72)'; g.fillRect(0, 0, width, height); g.globalCompositeOperation = 'source-over'; }
+  if (game.mode !== 'menu' && game.mode !== 'over') drawHud(g);
+  drawOverlay(g);
+
+  const lastLevel = blurLevels.length - 1;
+  blurLevels.forEach((level, index) => {
+    const source = index === 0 ? glowLayer : blurLevels[index - 1].canvas;
+    level.g.globalCompositeOperation = 'copy'; level.g.drawImage(source, 0, 0, level.canvas.width, level.canvas.height);
+  });
+  for (let index = lastLevel; index > 0; index--) {
+    const target = blurLevels[index - 1];
+    target.g.globalCompositeOperation = 'lighter'; target.g.drawImage(blurLevels[index].canvas, 0, 0, target.canvas.width, target.canvas.height);
+  }
+  screen2d.setTransform(1, 0, 0, 1, 0, 0);
+  if (isMenuLike) { screen2d.fillStyle = 'rgba(6,9,19,.55)'; screen2d.fillRect(0, 0, view.width, view.height); }
+  screen2d.drawImage(glowLayer, 0, 0);
+  screen2d.globalCompositeOperation = 'lighter'; screen2d.globalAlpha = 0.5 + game.beat * 0.08;
+  screen2d.drawImage(blurLevels[0].canvas, 0, 0, view.width, view.height);
+  screen2d.globalAlpha = 1; screen2d.globalCompositeOperation = 'source-over';
+  if (game.damageGlow < 0.02) return;
+  useScreen(screen2d);
+  const edge = screen2d.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.max(width, height) * 0.68);
+  edge.addColorStop(0, 'rgba(255,60,40,0)'); edge.addColorStop(1, `rgba(255,60,40,${game.damageGlow * 0.5 * (isMotionReduced ? 0.4 : 1)})`);
+  screen2d.fillStyle = edge; screen2d.fillRect(0, 0, width, height);
+}
+
+/* ---------- flow ---------- */
+const panels = { menu: byId('panel-start'), paused: byId('panel-paused'), over: byId('panel-over') };
+function setMode(mode) {
+  game.mode = mode;
+  for (const [name, panel] of Object.entries(panels)) panel.hidden = name !== mode;
+  document.body.classList.toggle('is-playing', mode === 'playing' || mode === 'dying');
+  placePanels();
+}
+function placePanels() {
+  const { top, maxHeight } = titleArea();
+  document.documentElement.style.setProperty('--title-bottom', `${Math.round(top + maxHeight + 20 * layout.ui)}px`);
+}
+function startGame() {
+  sound.unlock();
+  Object.assign(game, { score: 0, shownScore: 0, chain: 0, chainClock: 0, multiplier: 1, longestChain: 0, deepestCascade: 0, isNewBest: false, killsSinceCapsule: 0, capsuleAt: 12, trauma: 0, freeze: 0, slowMotion: 0, damageGlow: 0 });
+  Object.assign(player, { x: world.width / 2, y: world.height / 2, vx: 0, vy: 0, hull: FULL_HULL, isAlive: true, isShielded: false, invulnerable: 1.5, fireClock: 0, charge: 100, spread: 0, rapid: 0, trail: [] });
+  for (const list of [game.enemies, game.shots, game.shards, game.bullets, game.motes, game.capsules, game.portals, game.labels, game.waves]) list.length = 0;
+  game.met.clear(); input.isFiring = false;
+  if (document.activeElement) document.activeElement.blur();
+  pushGrid(player.x, player.y, 1500, 420); addRing(player.x, player.y, COLOR.ship, 200, 0.6, 5);
+  setMode('playing'); startWave(1);
+}
+function endGame() {
+  game.isNewBest = game.score > game.best; game.overClock = 0;
+  if (game.isNewBest) { game.best = game.score; storage.write('kessler-bloom-best', String(game.best)); }
+  byId('epitaph').textContent = `Lost to ${game.killer} on wave ${game.wave}. Score ${game.score.toLocaleString('en-US')}.`;
+  byId('stat-best').textContent = game.best.toLocaleString('en-US'); byId('stat-wave').textContent = game.wave;
+  byId('stat-chain').textContent = game.longestChain; byId('stat-cascade').textContent = game.deepestCascade;
+  setMode('over');
+}
+function pause() {
+  if (game.mode !== 'playing') return;
+  input.keys.clear(); input.isFiring = false; setMode('paused'); sound.suspend();
+}
+function resume() { sound.unlock(); if (document.activeElement) document.activeElement.blur(); setMode('playing'); }
+function toggleSound() { byId('sound').setAttribute('aria-pressed', String(sound.toggle())); }
+function advance() {
+  if (game.mode === 'menu' || (game.mode === 'over' && game.overClock > 0.6)) startGame();
+  if (game.mode === 'paused') resume();
+}
+
+const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Enter']);
+addEventListener('keydown', (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.code === 'KeyM' && !event.repeat) { toggleSound(); return; }
+  const isTogglingSound = document.activeElement === byId('sound') && (event.code === 'Space' || event.code === 'Enter');
+  if (isTogglingSound) return;
+  if (GAME_KEYS.has(event.code)) event.preventDefault();
+  if (event.repeat) return;
+  if (event.code === 'KeyP' || event.code === 'Escape') { if (game.mode === 'paused') { resume(); return; } pause(); return; }
+  input.keys.add(event.code);
+  if (event.code === 'Space' && game.mode === 'playing') { bloom(); return; }
+  if (event.code === 'Space' || event.code === 'Enter') advance();
+});
+addEventListener('keyup', (event) => {
+  input.keys.delete(event.code);
+  // A focused button would otherwise click again on Space release.
+  if (event.code === 'Space' && document.activeElement !== byId('sound')) event.preventDefault();
+});
+const trackPointer = (event) => { input.pointerX = event.clientX; input.pointerY = event.clientY; };
+addEventListener('pointermove', trackPointer);
+view.addEventListener('mousedown', (event) => {
+  trackPointer(event); window.focus();
+  if (event.button === 0) input.isFiring = true;
+  if (event.button === 2) bloom();
+});
+addEventListener('mouseup', (event) => { if (event.button === 0) input.isFiring = false; });
+addEventListener('contextmenu', (event) => event.preventDefault());
+addEventListener('blur', pause);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+addEventListener('resize', () => { measure(); placePanels(); });
+byId('play').addEventListener('click', startGame);
+byId('again').addEventListener('click', () => { if (game.mode === 'over') startGame(); });
+byId('resume').addEventListener('click', resume);
+byId('sound').addEventListener('click', () => { toggleSound(); byId('sound').blur(); });
+byId('sound').setAttribute('aria-pressed', String(sound.isEnabled()));
+
+/* ---------- main loop ---------- */
+let previousFrameAt = performance.now(), unspentSeconds = 0, slowFrames = 0;
+function adaptQuality(frameSeconds) {
+  slowFrames = clamp(slowFrames + (frameSeconds > 0.022 ? 1 : -0.5), 0, 90);
+  if (slowFrames < 90 || qualityScale < 0.55) return;
+  slowFrames = 0; qualityScale *= 0.8; measure();
+}
+function currentIntensity() {
+  if (game.mode !== 'playing') return game.mode === 'dying' ? 0.1 : 0.14;
+  const hasBoss = game.enemies.some((enemy) => enemy.kind === 'warden');
+  return clamp(0.2 + (game.multiplier - 1) * 0.075 + game.enemies.length * 0.006 + game.wave * 0.012 + (hasBoss ? 0.3 : 0), 0, 1);
+}
+function frame(now) {
+  const elapsed = Math.min((now - previousFrameAt) / 1000, 0.25), realSeconds = Math.min(elapsed, 0.05);
+  previousFrameAt = now;
+  if (!document.hidden) adaptQuality(elapsed);
+  if (sound.takeKick()) game.beat = 1;
+  game.beat *= Math.exp(-7 * realSeconds);
+  sound.setScene(game.mode === 'playing', game.wave, currentIntensity());
+  game.shownScore = Math.abs(game.score - game.shownScore) < 2 ? game.score : lerp(game.shownScore, game.score, 1 - Math.exp(-14 * realSeconds));
+  if (game.mode !== 'paused') {
+    let speed = 1;
+    if (game.slowMotion > 0) { game.slowMotion -= realSeconds; speed = 0.4; }
+    if (game.mode === 'dying') { speed = 0.35; game.dyingClock -= realSeconds; if (game.dyingClock <= 0) endGame(); }
+    if (game.freeze > 0) { game.freeze -= realSeconds; speed = 0.04; }
+    unspentSeconds += realSeconds * speed;
+    while (unspentSeconds >= STEP) { simulate(STEP); unspentSeconds -= STEP; }
+    updateEffects(Math.min(0.03, realSeconds * speed));
+    game.trauma = Math.max(0, game.trauma - realSeconds * 1.9); game.damageGlow *= Math.exp(-3.2 * realSeconds);
+    game.multiplierPop *= Math.exp(-7 * realSeconds); game.overClock += realSeconds;
+    if (game.banner) { game.banner.life -= realSeconds; if (game.banner.life <= 0) game.banner = null; }
+  }
+  render();
+  requestAnimationFrame(frame);
+}
+measure();
+Object.assign(player, { x: world.width / 2, y: world.height / 2 });
+for (const size of [3, 3, 2, 3, 2, 1, 1]) addEnemy('rock', random(60, world.width - 60), random(60, world.height - 60), { size });
+for (let index = 0; index < 5; index++) addEnemy('dart', random(60, world.width - 60), random(60, world.height - 60));
+setMode('menu');
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
