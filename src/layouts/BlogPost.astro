@@ -80,6 +80,13 @@ const formattedDate = formatDate(pubDate);
     const articleEnd = document.querySelector<HTMLElement>("[data-blog-post-end]");
     if (articleEnd) trackReadToEnd(articleEnd);
 
+    window.addEventListener("blog:track", (event) => {
+      if (!(event instanceof CustomEvent) || !posthog.__loaded) return;
+      const detail = event.detail;
+      if (!detail || typeof detail.event !== "string") return;
+      posthog.capture(detail.event, detail.properties);
+    });
+
     function trackReadToEnd(articleEnd: HTMLElement) {
       const title = articleEnd.dataset.postTitle;
       const tags = JSON.parse(articleEnd.dataset.postTags ?? "[]");
