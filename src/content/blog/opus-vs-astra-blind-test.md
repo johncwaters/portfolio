@@ -62,6 +62,8 @@ After four rounds of synths and chimes, I wanted a pure dopamine test with no mu
 
 ## What five rounds taught me
 
+![Opus 5.6 vs Astra 6.3 blind test graphic showing both models' Plinko boards split by a lightning bolt, a shocked coder peeking from under a blindfold, an IT FOOLED ME?! banner, and a red arrow pointing at a mystery card](/blog/opus-vs-astra-blind-test.png)
+
 My personal tally finished 4 to 1 for Opus 5.6 overall, and 1 to 1 on the two rounds I played blind. The gap between the two models shows up fast once you look under the hood.
 
 Opus 5.6 goes wide and deep on every prompt. Its five builds landed between 44 KB and 83 KB each (1,079 to 1,450 lines), packing in extras nobody asked for: a 5x7 pixel font for weaving words into a musical loom, clicking planets to spawn moons, a shrapnel chain-cascade mechanic in the space shooter, and multi-stage Plinko fever tension. It took noticeably longer per round, usually four to six minutes, and built fuller worlds.
